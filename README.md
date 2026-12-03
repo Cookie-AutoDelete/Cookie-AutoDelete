@@ -4,7 +4,7 @@
 
 | Latest Release Tests ![Latest Release](https://img.shields.io/github/v/release/Cookie-AutoDelete/Cookie-AutoDelete) | Development Tests | Localization | Coverage |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ![Tagged Release Distribution](https://github.com/Cookie-AutoDelete/Cookie-AutoDelete/workflows/Tagged%20Release%20Distribution/badge.svg) | ![Node.js CI Tests](https://github.com/Cookie-AutoDelete/Cookie-AutoDelete/workflows/CI/badge.svg?branch=3.X.X-Branch) | [![Crowdin](https://d322cqt584bo4o.cloudfront.net/cookie-autodelete/localized.svg)](https://crowdin.com/project/cookie-autodelete) | [![Coverage Status](https://coveralls.io/repos/github/Cookie-AutoDelete/Cookie-AutoDelete/badge.svg?branch=3.X.X-Branch)](https://coveralls.io/github/Cookie-AutoDelete/Cookie-AutoDelete?branch=3.X.X-Branch) [![codecov](https://codecov.io/gh/Cookie-AutoDelete/Cookie-AutoDelete/branch/3.X.X-Branch/graph/badge.svg)](https://codecov.io/gh/Cookie-AutoDelete/Cookie-AutoDelete) |
+| ![Tagged Release Distribution](https://github.com/Cookie-AutoDelete/Cookie-AutoDelete/workflows/Tagged%20Release%20Distribution/badge.svg) | ![Node.js CI Tests](https://github.com/Cookie-AutoDelete/Cookie-AutoDelete/workflows/CI/badge.svg?branch=3.X.X-Branch) | [![Crowdin](https://d322cqt584bo4o.cloudfront.net/cookie-autodelete/localized.svg)](https://crowdin.com/project/cookie-autodelete) |
 
 # Cookie AutoDelete
 
@@ -18,7 +18,7 @@ Control your cookies! This extension is inspired by [Self-Destructing Cookies](h
 - Clear all cookies for a domain
 - Supports manual mode cleaning from the popup
 - Easily see the number of cookies for a site
-- Support for Container Tabs (Firefox 53+ only)
+- Support for Container Tabs (Firefox only)
 
 ### Usage
 
@@ -65,29 +65,36 @@ If there are any bugs that only a certain browser has, and you have the fix for 
 
 #### Requirements
 
-- Latest version of Node.js
+- Node.js 22.12 or newer (see `.nvmrc`)
+- Chrome 130+ or Firefox 140+ to run the extension (it is a Manifest V3 extension)
 
 #### Development
 
 - `npm install` - Installs all dependencies
-- `npm run dev` - This will run the webpack watcher and automatically pack `/src/background.ts`, popup, and setting items and its dependencies to `/extension`
-- `npm run lint` - Runs the eslinter for JS files
-- `npm test` - Runs the test suite located in `/test`
-- `npm run build` - Builds the Firefox (.xpi/.zip) and Chrome (.zip) builds
+- `npm run dev` - Builds both browsers into `/dist` (unminified, with source maps) and rebuilds when a file in `/src` changes
+- `npm run compile` - One-off production build into `/dist/chrome` and `/dist/firefox`
+- `npm run typecheck` - TypeScript type check of `/src` and `/__tests__`
+- `npm run lint` - Runs ESLint
+- `npm test` - Runs the Jest test suite in `/__tests__`
+- `npm run test-all` - Type check, tests and lint (what CI runs)
+- `npm run build` - Type check, then production build, and the Firefox (.xpi/.zip) and Chrome (.zip) packages in `/builds`
+- `npm run analyze` - Prints what is in each bundle
+
+The source in `/extension` (manifest, HTML, icons, translations) is copied into `/dist/chrome` and `/dist/firefox`, and the build writes each browser's `manifest.json`.
 
 #### Testing
 
 1. Run `npm install` (if you haven't already)
-2. Run `npm run dev`
+2. Run `npm run dev` (or `npm run compile`)
 3. Load the extension in the browser
 
 - Firefox
 
-  - Easiest way would be to run the tool [web-ext](https://extensionworkshop.com/documentation/develop/getting-started-with-web-ext/#Testing_out_an_extension)
-  - Another way is go into `about:debugging` and load `/extension/manifest.json`
+  - Easiest way would be to run the tool [web-ext](https://extensionworkshop.com/documentation/develop/getting-started-with-web-ext/#Testing_out_an_extension) with `--source-dir dist/firefox`
+  - Another way is go into `about:debugging` and load `/dist/firefox/manifest.json`
 
 - Chrome
-  - In the extension tab, enable Developer Mode, then `load unpacked extension` and load the `/extension` folder
+  - In the extension tab, enable Developer Mode, then `load unpacked extension` and load the `/dist/chrome` folder
 
 #### Building
 

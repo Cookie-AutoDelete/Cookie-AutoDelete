@@ -11,17 +11,19 @@
  * SOFTWARE.
  */
 
+import CleanupScheduler from './CleanupScheduler';
 import StoreUser from './StoreUser';
 import ContextualIdentitiesEvents from './ContextualIdentitiesEvents';
 import { validateSettings } from '../redux/Actions';
 import { cadLog, siteDataToBrowser, SITEDATATYPES } from './Libs';
 import { checkIfProtected, setGlobalIcon } from './BrowserActionService';
 import ContextMenuEvents from './ContextMenuEvents';
-import { ReduxConstants } from '../typings/ReduxConstants';
+import { SettingID } from '../typings/Enums';
 
 export default class SettingService extends StoreUser {
   public static init(): void {
     SettingService.current = StoreUser.store.getState().settings;
+    SettingService.currentLists = StoreUser.store.getState().lists;
     SettingService.isInitialized = true;
   }
 
@@ -30,7 +32,16 @@ export default class SettingService extends StoreUser {
       SettingService.init();
     }
     const previous = SettingService.current;
-    SettingService.current = StoreUser.store.getState().settings;
+    const { lists, settings } = StoreUser.store.getState();
+    const listsChanged = lists !== SettingService.currentLists;
+    SettingService.currentLists = lists;
+    // Most state changes (cookie counters, activity log, ...) touch neither.
+    if (settings === previous) {
+      // A changed list (also by a reset or an import) can change the icon.
+      if (listsChanged) await checkIfProtected(StoreUser.store.getState());
+      return;
+    }
+    SettingService.current = settings;
 
     // Container Mode Changes
     if (SettingService.hasNewValue(previous, SettingID.CONTEXTUAL_IDENTITIES)) {
@@ -48,23 +59,17 @@ export default class SettingService extends StoreUser {
         (previous[sd] === undefined || !previous[sd].value) &&
         SettingService.current[sd].value
       ) {
-        // Migration Check to prevent LocalStorage from being cleaned again.
-        // Only if migrating from 3.4.0 to 3.5.1+
         if (
-          siteData === SiteDataType.LOCALSTORAGE &&
-          previous[SettingID.CLEANUP_LOCALSTORAGE_OLD] !== undefined &&
-          previous[SettingID.CLEANUP_LOCALSTORAGE_OLD].value
+          SettingService.getCurrent(SettingID.SITEDATA_EMPTY_ON_ENABLE) ===
+          false
         ) {
-          continue;
-        }
-        if (SettingService.getCurrent(SettingID.SITEDATA_EMPTY_ON_ENABLE) === false) {
           cadLog(
             {
               msg: `${siteData} setting activated, but Empty Site Data on Enable is false. Existing site data kept.`,
               type: 'info',
             },
             SettingService.getCurrent(SettingID.DEBUG_MODE) as boolean,
-          )
+          );
           continue;
         }
         await browser.browsingData.remove(
@@ -87,7 +92,7 @@ export default class SettingService extends StoreUser {
         SettingID.ACTIVE_MODE,
       ) as boolean;
       if (!active) {
-        await browser.alarms.clear('activeModeAlarm');
+        await CleanupScheduler.cancel();
       }
       await setGlobalIcon(active);
       ContextMenuEvents.updateMenuItemCheckbox(
@@ -99,24 +104,11 @@ export default class SettingService extends StoreUser {
     // Context Menu Changes
     if (SettingService.hasNewValue(previous, SettingID.CONTEXT_MENUS)) {
       if (SettingService.getCurrent(SettingID.CONTEXT_MENUS)) {
-        ContextMenuEvents.menuInit();
+        await ContextMenuEvents.menuRebuild();
       } else {
         await ContextMenuEvents.menuClear();
       }
     }
-
-    // Deprecated Setting Adjustments
-    // Only for localstorageCleanup <-> localStorageCleanup
-    SettingService.updateDeprecatedSetting(
-      previous,
-      SettingID.CLEANUP_LOCALSTORAGE,
-      SettingID.CLEANUP_LOCALSTORAGE_OLD,
-    );
-    SettingService.updateDeprecatedSetting(
-      previous,
-      SettingID.CLEANUP_LOCALSTORAGE_OLD,
-      SettingID.CLEANUP_LOCALSTORAGE,
-    );
 
     await checkIfProtected(StoreUser.store.getState());
 
@@ -132,23 +124,7 @@ export default class SettingService extends StoreUser {
     return p[s].value !== SettingService.current[s].value;
   }
 
-  private static updateDeprecatedSetting(
-    p: MapToSettingObject,
-    a: SettingID,
-    b: SettingID,
-  ): void {
-    if (p[a] && SettingService.current[a] && SettingService.hasNewValue(p, a)) {
-      StoreUser.store.dispatch({
-        payload: {
-          name: b,
-          value: SettingService.getCurrent(a),
-        },
-        type: ReduxConstants.UPDATE_SETTING,
-      });
-    }
-  }
-
   protected static current: MapToSettingObject;
-  protected static delaySave = false;
+  protected static currentLists: StoreIdToExpressionList | undefined;
   protected static isInitialized = false;
 }

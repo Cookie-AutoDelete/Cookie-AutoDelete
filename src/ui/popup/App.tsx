@@ -10,6 +10,9 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { POPUP_PORT_PREFIX } from '../../services/PopupPortService';
+import { ListType, SettingID } from '../../typings/Enums';
+
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import { Dispatch } from 'redux';
@@ -30,9 +33,9 @@ import {
   localFileToRegex,
   parseCookieStoreId,
 } from '../../services/Libs';
-import { FilterOptions } from '../../typings/Enums';
 import { ReduxAction } from '../../typings/ReduxConstants';
 import ActivityTable from '../common_components/ActivityTable';
+import HostPermissionBanner from '../common_components/HostPermissionBanner';
 import IconButton from '../common_components/IconButton';
 import CleanCollapseGroup from './components/CleanCollapseGroup';
 import FilteredExpression from './components/FilteredExpression';
@@ -50,6 +53,7 @@ interface StateProps {
 }
 
 class InitialState {
+  public cleanOpen = false;
   public cookieCount = 0;
   public tab: browser.tabs.Tab | undefined = undefined;
   public storeId = 'default';
@@ -60,6 +64,8 @@ type PopupAppComponentProps = DispatchProps & StateProps;
 class App extends Component<PopupAppComponentProps, InitialState> {
   public state = new InitialState();
   public port: browser.runtime.Port | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private unmounted = false;
 
   public async componentDidMount() {
     document.documentElement.style.fontSize = `${
@@ -89,7 +95,49 @@ class App extends Component<PopupAppComponentProps, InitialState> {
     });
   }
 
+  public componentDidUpdate(_: unknown, prevState: InitialState) {
+    if (
+      prevState.tab !== this.state.tab ||
+      prevState.storeId !== this.state.storeId
+    ) {
+      this.disconnectPort();
+      this.connectPort();
+    }
+  }
+
   public componentWillUnmount() {
+    this.unmounted = true;
+    this.disconnectPort();
+  }
+
+  /**
+   * The background pushes a message over this port whenever cookies of the
+   * current site change. If the background was suspended the port closes and
+   * we reconnect, which wakes it up again.
+   */
+  public connectPort() {
+    const { tab, storeId } = this.state;
+    const hostname = getHostname(tab?.url);
+    if (this.port || this.unmounted || !tab || !hostname) return;
+    const port = browser.runtime.connect({
+      name: `${POPUP_PORT_PREFIX}${hostname},${storeId.replace(',', '-')}`,
+    });
+    this.port = port;
+    port.onMessage.addListener((m) => {
+      const msg = m as CookieCountMsg;
+      if (msg.cookieUpdated !== undefined && msg.cookieUpdated) {
+        this.setPopupCookieCount();
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      if (this.port === port) this.port = null;
+      if (this.unmounted) return;
+      this.reconnectTimer = setTimeout(() => this.connectPort(), 500);
+    });
+  }
+
+  public disconnectPort() {
+    clearTimeout(this.reconnectTimer);
     if (this.port) {
       this.port.disconnect();
       this.port = null;
@@ -133,29 +181,6 @@ class App extends Component<PopupAppComponentProps, InitialState> {
       addableHostnames.push(`*.${hostname}`);
     }
 
-    if (!this.port) {
-      if (hostname) {
-        this.port = browser.runtime.connect({
-          name: `popupCAD_${hostname},${storeId.replace(',', '-')}`,
-        });
-        this.port.onMessage.addListener((m) => {
-          const msg = m as CookieCountMsg;
-          if (msg.cookieUpdated !== undefined && msg.cookieUpdated) {
-            this.setPopupCookieCount();
-          }
-        });
-        this.port.onDisconnect.addListener((p) => {
-          if (p.error) {
-            // eslint-disable-next-line no-console
-            console.error(
-              `Disconnected due to an error: ${browser.runtime.lastError}`,
-            );
-          }
-          this.port = null;
-        });
-      }
-    }
-
     return (
       <div
         id="cadPopup"
@@ -164,15 +189,16 @@ class App extends Component<PopupAppComponentProps, InitialState> {
           overflow: 'auto',
         }}
         onClick={(e) => {
-          const _t = e.target as HTMLElement;
-          const _ccg = document.getElementById('cleanCollapse');
-          if (!_ccg || !_ccg.classList.contains('show')) return;
-          const _dt = _t.attributes.getNamedItem('data-target');
-          if (!_dt || _dt.value !== '#cleanCollapse') {
-            _ccg.classList.remove('show');
+          // Any click except on the toggle button closes the cleaning options.
+          if (
+            this.state.cleanOpen &&
+            !(e.target as HTMLElement).closest('[data-clean-toggle]')
+          ) {
+            this.setState({ cleanOpen: false });
           }
         }}
       >
+        <HostPermissionBanner />
         <div
           className="row pt-2"
           style={{
@@ -263,24 +289,26 @@ class App extends Component<PopupAppComponentProps, InitialState> {
 
             <button
               aria-controls="cleanCollapse"
-              aria-expanded="false"
+              aria-expanded={this.state.cleanOpen}
               className="btn btn-warning dropdown-toggle dropdown-toggle-split"
-              data-disabled="true"
-              data-target="#cleanCollapse"
-              data-toggle="collapse"
+              data-clean-toggle
+              onClick={() =>
+                this.setState((prev) => ({ cleanOpen: !prev.cleanOpen }))
+              }
               role="button"
+              type="button"
               style={{
                 borderLeftColor: 'rgb(176, 132, 0)',
                 transform: 'translate3d(-3px, 0px, 0px)',
               }}
             >
-              <span className="sr-only">
+              <span className="visually-hidden">
                 {browser.i18n.getMessage('dropdownAdditionalCleaningOptions')}
               </span>
             </button>
           </div>
           <IconButton
-            iconName="cog"
+            iconName="gear"
             className="btn-info m-1"
             onClick={() => {
               if (isFirefoxNotAndroid(cache)) {
@@ -301,10 +329,14 @@ class App extends Component<PopupAppComponentProps, InitialState> {
             text={browser.i18n.getMessage('preferencesText')}
           />
         </div>
-        <CleanCollapseGroup hostname={hostname || ''} tab={tab} />
+        <CleanCollapseGroup
+          hostname={hostname || ''}
+          open={this.state.cleanOpen}
+          tab={tab}
+        />
 
         <div
-          className="row no-gutters"
+          className="row g-0"
           style={{
             alignItems: 'center',
             margin: '8px 0',
@@ -421,7 +453,7 @@ class App extends Component<PopupAppComponentProps, InitialState> {
         >
           <FilteredExpression url={hostname} storeId={storeId} />
         </div>
-        <ActivityTable numberToShow={3} decisionFilter={FilterOptions.CLEAN} />
+        <ActivityTable numberToShow={3} />
       </div>
     );
   }

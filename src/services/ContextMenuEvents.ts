@@ -23,7 +23,6 @@ import {
 } from './CleanupService';
 import {
   cadLog,
-  eventListenerActions,
   getHostname,
   getSetting,
   localFileToRegex,
@@ -33,12 +32,14 @@ import {
   SITEDATATYPES,
 } from './Libs';
 import StoreUser from './StoreUser';
+import { ListType, SettingID, SiteDataType } from '../typings/Enums';
 
 export default class ContextMenuEvents extends StoreUser {
   public static MenuID = {
     ACTIVE_MODE: 'cad-active-mode',
     CLEAN: 'cad-clean',
     CLEAN_OPEN: 'cad-clean-open',
+    CLEAN_WARNING: 'cad-clean-warning',
     LINK_ADD_GREY_DOMAIN: 'cad-link-add-grey-domain',
     LINK_ADD_GREY_SUBS: 'cad-link-add-grey-subs',
     LINK_ADD_WHITE_DOMAIN: 'cad-link-add-white-domain',
@@ -60,6 +61,9 @@ export default class ContextMenuEvents extends StoreUser {
     SELECT_ADD_GREY_SUBS: 'cad-select-add-grey-subs',
     SELECT_ADD_WHITE_DOMAIN: 'cad-select-add-white-domain',
     SELECT_ADD_WHITE_SUBS: 'cad-select-add-white-subs',
+    SEPARATOR_ACTIVE_MODE: 'cad-separator-active-mode',
+    SEPARATOR_CLEAN: 'cad-separator-clean',
+    SEPARATOR_EXPRESSION: 'cad-separator-expression',
     SETTINGS: 'cad-settings',
   };
 
@@ -72,8 +76,6 @@ export default class ContextMenuEvents extends StoreUser {
       ) as boolean
     )
       return;
-    if (ContextMenuEvents.isInitialized) return;
-    ContextMenuEvents.isInitialized = true;
     // Clean Option Group
     ContextMenuEvents.menuCreate({
       id: ContextMenuEvents.MenuID.PARENT_CLEAN,
@@ -93,12 +95,14 @@ export default class ContextMenuEvents extends StoreUser {
     });
     // Separator
     ContextMenuEvents.menuCreate({
+      id: ContextMenuEvents.MenuID.SEPARATOR_CLEAN,
       parentId: ContextMenuEvents.MenuID.PARENT_CLEAN,
       type: 'separator',
     });
     // Cleanup Warning
     ContextMenuEvents.menuCreate({
       enabled: false,
+      id: ContextMenuEvents.MenuID.CLEAN_WARNING,
       parentId: ContextMenuEvents.MenuID.PARENT_CLEAN,
       title: browser.i18n.getMessage('cleanupActionsBypass'),
     });
@@ -113,6 +117,7 @@ export default class ContextMenuEvents extends StoreUser {
     });
     // Separator
     ContextMenuEvents.menuCreate({
+      id: ContextMenuEvents.MenuID.SEPARATOR_EXPRESSION,
       type: 'separator',
     });
     // Add Expression Option Group - page
@@ -236,6 +241,7 @@ export default class ContextMenuEvents extends StoreUser {
     });
     // Separator
     ContextMenuEvents.menuCreate({
+      id: ContextMenuEvents.MenuID.SEPARATOR_ACTIVE_MODE,
       type: 'separator',
     });
     // Active Mode
@@ -253,22 +259,20 @@ export default class ContextMenuEvents extends StoreUser {
       id: ContextMenuEvents.MenuID.SETTINGS,
       title: browser.i18n.getMessage('settingsText'),
     });
+  }
 
-    eventListenerActions(
-      browser.contextMenus.onClicked,
-      ContextMenuEvents.onContextMenuClicked,
-      EventListenerAction.ADD,
-    );
+  /**
+   * Recreates all menus. Menus survive background suspension, so this runs once
+   * per browser session and when the setting is turned on - never per wake-up.
+   */
+  public static async menuRebuild(): Promise<void> {
+    if (!browser.contextMenus) return;
+    await browser.contextMenus.removeAll();
+    ContextMenuEvents.menuInit();
   }
 
   public static async menuClear(): Promise<void> {
     await browser.contextMenus.removeAll();
-    eventListenerActions(
-      browser.contextMenus.onClicked,
-      ContextMenuEvents.onContextMenuClicked,
-      EventListenerAction.REMOVE,
-    );
-    ContextMenuEvents.isInitialized = false;
     cadLog(
       {
         msg: `ContextMenuEvents.menuClear:  Context Menu has been removed.`,
@@ -285,7 +289,7 @@ export default class ContextMenuEvents extends StoreUser {
         ...createProperties,
         contexts: createProperties.contexts
           ? createProperties.contexts
-          : ['browser_action', 'page'],
+          : ['action', 'page'],
       },
       ContextMenuEvents.onCreatedOrUpdated,
     );
@@ -296,7 +300,20 @@ export default class ContextMenuEvents extends StoreUser {
       .update(id, {
         checked,
       })
-      .finally(this.onCreatedOrUpdated);
+      .then(ContextMenuEvents.onCreatedOrUpdated)
+      .catch((e) => {
+        // e.g. the menu does not exist because context menus are disabled.
+        cadLog(
+          {
+            msg: `ContextMenuEvents.updateMenuItemCheckbox: could not update "${id}": ${e}`,
+            type: 'warn',
+          },
+          getSetting(
+            StoreUser.store.getState(),
+            SettingID.DEBUG_MODE,
+          ) as boolean,
+        );
+      });
     cadLog(
       {
         msg: `ContextMenuEvents.updateMenuItemCheckbox: Updated Menu Item.`,
@@ -863,6 +880,4 @@ export default class ContextMenuEvents extends StoreUser {
     });
     StoreUser.store.dispatch<any>(addExpressionUI(payload));
   }
-
-  protected static isInitialized = false;
 }

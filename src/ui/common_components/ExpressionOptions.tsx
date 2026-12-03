@@ -10,6 +10,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { ListType, SiteDataType } from '../../typings/Enums';
+
 import ipaddr from 'ipaddr.js';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import * as React from 'react';
@@ -21,8 +23,10 @@ import {
   isFirefox,
   isFirefoxNotAndroid,
   returnOptionalCookieAPIAttributes,
+  SITEDATATYPES,
 } from '../../services/Libs';
 import { ReduxAction } from '../../typings/ReduxConstants';
+import { toggleSiteData } from '../UILibs';
 interface DispatchProps {
   onUpdateExpression: (payload: Expression) => void;
 }
@@ -42,7 +46,7 @@ type ExpressionOptionsProps = OwnProps & DispatchProps & StateProps;
 const styles = {
   checkbox: {
     marginRight: '5px',
-  } as React.CSSProperties,
+  },
 };
 
 const trimDotAndStar = (str: string) => {
@@ -51,21 +55,11 @@ const trimDotAndStar = (str: string) => {
   return trimmed;
 };
 
-/**
- * cleanAllCookies => droplist
- * undefined => false
- * false => true
- * true => false
- */
-const coerceBoolean = (bool: boolean | undefined) => {
-  if (bool === undefined) return false;
-  return !bool;
-};
 class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
   public state = new InitialState();
 
   public async componentDidMount() {
-    if (coerceBoolean(this.props.expression.cleanAllCookies)) {
+    if (this.props.expression.cleanAllCookies === false) {
       await this.getAllCookies();
     }
   }
@@ -172,8 +166,8 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
                 ...expression,
                 cookieNames: checked
                   ? originalCookieNames.filter(
-                    (cookieName) => cookieName !== name,
-                  )
+                      (cookieName) => cookieName !== name,
+                    )
                   : [...originalCookieNames, name],
               });
             }}
@@ -182,7 +176,7 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
               id={key}
               style={styles.checkbox}
               size={'lg'}
-              icon={['far', checked ? 'check-square' : 'square']}
+              icon={['far', checked ? 'square-check' : 'square']}
               role="checkbox"
               aria-checked={checked as boolean}
             />
@@ -197,7 +191,7 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
 
   public toggleCleanAllCookies(checked: boolean) {
     const { expression, onUpdateExpression } = this.props;
-    if (!coerceBoolean(expression.cleanAllCookies)) {
+    if (expression.cleanAllCookies !== false) {
       this.getAllCookies();
     }
     onUpdateExpression({
@@ -208,18 +202,9 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
 
   public toggleCleanSiteData(key: SiteDataType, canClean: boolean) {
     const { expression, onUpdateExpression } = this.props;
-    let newCleanSiteData: SiteDataType[] = expression.cleanSiteData || [];
-    if (canClean) {
-      newCleanSiteData.push(key);
-    } else {
-      newCleanSiteData = newCleanSiteData.filter((s) => s !== key);
-    }
-
     onUpdateExpression({
       ...expression,
-      cleanSiteData: newCleanSiteData,
-      cleanLocalStorage:
-        expression.cleanLocalStorage === undefined ? undefined : canClean,
+      cleanSiteData: toggleSiteData(expression.cleanSiteData, key, canClean),
     });
   }
 
@@ -254,7 +239,7 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
           }}
         >
           <FontAwesomeIcon
-            icon={['far', checked ? 'square' : 'check-square']}
+            icon={['far', checked ? 'square' : 'square-check']}
             id={keyID}
             style={styles.checkbox}
             size={'lg'}
@@ -273,36 +258,19 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
     const { cookies } = this.state;
     const { expression, state } = this.props;
     const keyCleanAllCookies = `${expression.id}-cleanAllCookies`;
-    const ffVersion = Number.parseInt(state.cache.browserVersion);
+    const canCleanSiteData =
+      !expression.expression.startsWith('file:') &&
+      (isFirefoxNotAndroid(state.cache) || isChrome(state.cache));
 
-    const dropList = coerceBoolean(expression.cleanAllCookies);
+    const dropList = expression.cleanAllCookies === false;
     return (
       <div>
-        {!expression.expression.startsWith('file:') &&
-          ((isFirefoxNotAndroid(state.cache) &&
-            ffVersion >= 78) ||
-            isChrome(state.cache)) &&
-          this.createSiteDataCheckbox(SiteDataType.CACHE)}
-        {!expression.expression.startsWith('file:') &&
-          ((isFirefoxNotAndroid(state.cache) &&
-            ffVersion >= 77) ||
-            isChrome(state.cache)) &&
-          this.createSiteDataCheckbox(SiteDataType.INDEXEDDB)}
-        {!expression.expression.startsWith('file:') &&
-          ((isFirefoxNotAndroid(state.cache) &&
-            ffVersion >= 58) ||
-            isChrome(state.cache)) &&
-          this.createSiteDataCheckbox(SiteDataType.LOCALSTORAGE)}
-        {!expression.expression.startsWith('file:') &&
-          ((isFirefoxNotAndroid(state.cache) &&
-            ffVersion >= 78) ||
-            isChrome(state.cache)) &&
-          this.createSiteDataCheckbox(SiteDataType.PLUGINDATA)}
-        {!expression.expression.startsWith('file:') &&
-          ((isFirefoxNotAndroid(state.cache) &&
-            ffVersion >= 77) ||
-            isChrome(state.cache)) &&
-          this.createSiteDataCheckbox(SiteDataType.SERVICEWORKERS)}
+        {canCleanSiteData &&
+          SITEDATATYPES.map((siteData) => (
+            <React.Fragment key={siteData}>
+              {this.createSiteDataCheckbox(siteData)}
+            </React.Fragment>
+          ))}
         <div className={'checkbox'}>
           <span
             className={'addHover'}
@@ -322,8 +290,8 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
               icon={[
                 'far',
                 expression.cleanAllCookies === undefined ||
-                  expression.cleanAllCookies
-                  ? 'check-square'
+                expression.cleanAllCookies
+                  ? 'square-check'
                   : 'square',
               ]}
               role="checkbox"
@@ -337,7 +305,8 @@ class ExpressionOptions extends React.Component<ExpressionOptionsProps> {
               aria-labelledby={keyCleanAllCookies}
             >
               {browser.i18n.getMessage(
-                `keepAllCookies${expression.listType === ListType.GREY ? 'Grey' : ''
+                `keepAllCookies${
+                  expression.listType === ListType.GREY ? 'Grey' : ''
                 }Text`,
               )}
             </label>

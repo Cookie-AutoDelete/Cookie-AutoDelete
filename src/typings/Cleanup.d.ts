@@ -23,7 +23,7 @@ type ActivityLog = {
     [storeId: string]: CleanReasonObject[];
   };
   browsingDataCleanup?: {
-    [siteDataType in SiteDataType]?: string[];
+    [siteDataType in import('./Enums').SiteDataType]?: string[];
   };
   siteDataCleaned: boolean;
 };
@@ -32,32 +32,11 @@ interface CleanupPropertiesInternal extends CleanupProperties {
   openTabDomains: { [k: string]: string[] };
 }
 
-declare const enum ReasonKeep {
-  OpenTabs = 'reasonKeepOpenTab',
-  MatchedExpression = 'reasonKeep',
-}
-
-declare const enum ReasonClean {
-  StartupNoMatchedExpression = 'reasonCleanStartupNoList',
-  StartupCleanupAndGreyList = 'reasonCleanGreyList',
-  NoMatchedExpression = 'reasonCleanNoList',
-  MatchedExpressionButNoCookieName = 'reasonCleanCookieName',
-  ExpiredCookie = 'reasonCleanCookieExpired',
-  ExpiredCookieRestart = 'reasonCleanCookieExpiredRestart',
-  CADSiteDataCookie = 'reasonCADSiteDataCookie',
-  CADSiteDataCookieRestart = 'reasonCADSiteDataCookieRestart'
-}
-
-declare const enum OpenTabStatus {
-  TabsWasNotIgnored = 'reasonTabsWereNotIgnored',
-  TabsWereIgnored = 'reasonTabsWereIgnored',
-}
-
 interface CleanReasonObject {
   cached: boolean;
   cleanCookie: boolean;
-  reason: ReasonKeep | ReasonClean;
-  openTabStatus: OpenTabStatus;
+  reason: import('./Enums').ReasonKeep | import('./Enums').ReasonClean;
+  openTabStatus: import('./Enums').OpenTabStatus;
   expression?: Expression;
   cookie: CookiePropertiesCleanup;
 }

@@ -10,6 +10,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { browserName } from '../../../typings/Enums';
+
 import * as React from 'react';
 import { connect } from 'react-redux';
 import { Dispatch } from 'redux';
@@ -18,6 +20,7 @@ import ReleaseNotes from '../ReleaseNotes.json';
 import IconButton from '../../common_components/IconButton';
 import { ReduxAction } from '../../../typings/ReduxConstants';
 import { resetCookieDeletedCounter } from '../../../redux/Actions';
+import { detectBrowser } from '../../../services/Libs';
 
 const displayReleaseNotes = (releases: ReleaseNote[]) => {
   return (
@@ -43,12 +46,10 @@ const displayReleaseNotes = (releases: ReleaseNote[]) => {
 };
 
 // Get the review link for different browsers
-const getReviewLink = (bName: browserName = browserDetect() as browserName) => {
+const getReviewLink = (bName: browserName = detectBrowser()) => {
   switch (bName) {
     case browserName.Chrome:
       return 'https://chrome.google.com/webstore/detail/cookie-autodelete/fhcgjolkccmbidfldomjliifgaodjagh/reviews';
-    case browserName.EdgeChromium:
-      return 'https://microsoftedge.microsoft.com/addons/detail/djkjpnciiommncecmdefpdllknjdmmmo#reviewList';
     case browserName.Firefox:
       return 'https://addons.mozilla.org/en-US/firefox/addon/cookie-autodelete/reviews/';
     default:
@@ -138,7 +139,7 @@ const mapStateToProps = (state: State) => {
   const { cookieDeletedCounterTotal, cookieDeletedCounterSession, cache } =
     state;
   return {
-    bName: cache.browserDetect || (browserDetect() as browserName),
+    bName: cache.browserDetect || detectBrowser(),
     cookieDeletedCounterSession,
     cookieDeletedCounterTotal,
   };

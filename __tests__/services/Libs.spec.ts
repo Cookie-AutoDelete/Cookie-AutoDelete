@@ -11,13 +11,13 @@
  * SOFTWARE.
  */
 
-import { when } from 'jest-when';
+import { resetAllWhenMocks, when } from 'jest-when';
 import { initialState } from '../../src/redux/State';
 import {
+  detectBrowser,
   cadLog,
   convertVersionToNumber,
   createPartialTabInfo,
-  eventListenerActions,
   extractMainDomain,
   getAllCookiesForDomain,
   getContainerExpressionDefault,
@@ -45,13 +45,18 @@ import {
   sleep,
   throwErrorNotification,
   trimDot,
-  undefinedIsTrue,
   validateExpressionDomain,
 } from '../../src/services/Libs';
 
 import ipaddr from 'ipaddr.js';
+import {
+  ListType,
+  SettingID,
+  SiteDataType,
+  browserName,
+} from '../../src/typings/Enums';
 
-const mockCookie: browser.cookies.Cookie = {
+const mockCookie = {
   domain: 'domain.com',
   hostOnly: true,
   httpOnly: true,
@@ -62,7 +67,7 @@ const mockCookie: browser.cookies.Cookie = {
   session: true,
   storeId: 'default',
   value: 'test value',
-};
+} as browser.cookies.Cookie;
 
 describe('Library Functions', () => {
   describe('cadLog()', () => {
@@ -305,78 +310,6 @@ describe('Library Functions', () => {
     });
   });
 
-  describe('eventListenerActions()', () => {
-    it('should do nothing if an event was not passed in', () => {
-      expect(() => {
-        eventListenerActions(
-          undefined as any,
-          Function,
-          EventListenerAction.ADD,
-        );
-      }).not.toThrowError();
-      // Unexpected error would be TypeError: "cannot read property 'hasListener' of undefined"
-    });
-
-    it('should do nothing if an "event" passed in is not an Event Listener', () => {
-      expect(() => {
-        eventListenerActions({} as any, Function, EventListenerAction.REMOVE);
-      }).not.toThrowError();
-    });
-
-    it('should add the event listener', () => {
-      eventListenerActions(
-        browser.cookies.onChanged,
-        Function,
-        EventListenerAction.ADD,
-      );
-      expect(
-        global.browser.cookies.onChanged.addListener,
-      ).toHaveBeenCalledTimes(1);
-    });
-
-    it('should not add the event listener again if it already exists', () => {
-      when(global.browser.cookies.onChanged.hasListener)
-        .calledWith(expect.any(Function))
-        .mockReturnValue(true);
-      eventListenerActions(
-        browser.cookies.onChanged,
-        Function,
-        EventListenerAction.ADD,
-      );
-      expect(
-        global.browser.cookies.onChanged.addListener,
-      ).not.toHaveBeenCalled();
-    });
-
-    it('should remove the listener', () => {
-      when(global.browser.cookies.onChanged.hasListener)
-        .calledWith(expect.any(Function))
-        .mockReturnValue(true);
-      eventListenerActions(
-        browser.cookies.onChanged,
-        Function,
-        EventListenerAction.REMOVE,
-      );
-      expect(
-        global.browser.cookies.onChanged.removeListener,
-      ).toHaveBeenCalledTimes(1);
-    });
-
-    it('should not remove a non-existent listener', () => {
-      when(global.browser.cookies.onChanged.hasListener)
-        .calledWith(expect.any(Function))
-        .mockReturnValue(false);
-      eventListenerActions(
-        browser.cookies.onChanged,
-        Function,
-        EventListenerAction.REMOVE,
-      );
-      expect(
-        global.browser.cookies.onChanged.removeListener,
-      ).not.toHaveBeenCalled();
-    });
-  });
-
   describe('extractMainDomain()', () => {
     it('should return itself from file:///home/user/file.html', () => {
       expect(extractMainDomain('file:///home/user/file.html')).toEqual(
@@ -486,7 +419,7 @@ describe('Library Functions', () => {
         .mockResolvedValue([testCookie] as never);
     });
 
-    const testCookie: browser.cookies.Cookie = {
+    const testCookie = {
       domain: 'domain.com',
       hostOnly: true,
       httpOnly: true,
@@ -497,7 +430,7 @@ describe('Library Functions', () => {
       session: true,
       storeId: 'firefox-default',
       value: 'test value',
-    };
+    } as browser.cookies.Cookie;
 
     const sampleTab: browser.tabs.Tab = {
       active: true,
@@ -511,7 +444,6 @@ describe('Library Functions', () => {
       isInReaderMode: false,
       lastAccessed: 12345678,
       pinned: false,
-      selected: true,
       url: 'https://www.example.com',
       windowId: 1,
     };
@@ -782,6 +714,47 @@ describe('Library Functions', () => {
     });
   });
 
+  describe('getMatchedExpressions() with repeated lookups (cached patterns)', () => {
+    const lists: StoreIdToExpressionList = {
+      default: [
+        {
+          expression: '*.cached.com',
+          listType: ListType.WHITE,
+          storeId: 'default',
+        },
+        {
+          expression: '/^exact-regex\\.org$/',
+          listType: ListType.GREY,
+          storeId: 'default',
+        },
+      ],
+    };
+    it('should give the same answers every time', () => {
+      for (let i = 0; i < 3; i++) {
+        expect(
+          getMatchedExpressions(lists, 'default', 'a.cached.com'),
+        ).toHaveLength(1);
+        expect(
+          getMatchedExpressions(lists, 'default', 'cached.com'),
+        ).toHaveLength(1);
+        expect(
+          getMatchedExpressions(lists, 'default', 'other.com'),
+        ).toHaveLength(0);
+        expect(
+          getMatchedExpressions(lists, 'default', 'exact-regex.org'),
+        ).toHaveLength(1);
+      }
+    });
+    it('should not build a RegExp again for an expression it has seen', () => {
+      const ctor = jest.spyOn(global, 'RegExp');
+      getMatchedExpressions(lists, 'default', 'warm-up.com');
+      ctor.mockClear();
+      getMatchedExpressions(lists, 'default', 'again.com');
+      expect(ctor).not.toHaveBeenCalled();
+      ctor.mockRestore();
+    });
+  });
+
   describe('getMatchedExpressions()', () => {
     const defaultExpression: Expression = {
       expression: '*.expression.com',
@@ -925,26 +898,6 @@ describe('Library Functions', () => {
     it('should return default from firefox-default', () => {
       expect(
         getStoreId(contextualIdentitiesFalseFF, 'firefox-default'),
-      ).toEqual('default');
-    });
-
-    it('should return default from Chrome and storeId 0', () => {
-      expect(getStoreId(contextualIdentitiesFalseChrome, '0')).toEqual(
-        'default',
-      );
-    });
-
-    it('should return default from Chrome and storeId 0', () => {
-      expect(
-        getStoreId(
-          {
-            ...contextualIdentitiesFalseChrome,
-            cache: {
-              browserDetect: browserName.Opera,
-            },
-          },
-          '0',
-        ),
       ).toEqual('default');
     });
 
@@ -1138,6 +1091,24 @@ describe('Library Functions', () => {
     });
   });
 
+  describe('detectBrowser()', () => {
+    afterEach(() => {
+      global.browser.runtime.getURL.mockReset();
+    });
+    it.each([
+      ['moz-extension://abc-123/', browserName.Firefox],
+      ['chrome-extension://abcdef/', browserName.Chrome],
+      ['safari-web-extension://x/', browserName.Unknown],
+    ])('should detect %s as %s from the extension URL', (url, expected) => {
+      global.browser.runtime.getURL.mockReturnValue(url);
+      expect(detectBrowser()).toBe(expected);
+    });
+    it('should be unknown when the URL is not available', () => {
+      global.browser.runtime.getURL.mockReturnValue(undefined);
+      expect(detectBrowser()).toBe(browserName.Unknown);
+    });
+  });
+
   describe('isChrome()', () => {
     it('should return false if browserDetect is undefined', () => {
       expect(isChrome({})).toBe(false);
@@ -1224,6 +1195,32 @@ describe('Library Functions', () => {
     });
     it('should return false if error was caught and message did not contain "firstPartyIsolate"', () => {
       return expect(isFirstPartyIsolate()).resolves.toEqual(false);
+    });
+  });
+
+  describe('isFirstPartyIsolate() browser gating', () => {
+    beforeEach(() => {
+      // Drop the queued answers of the tests above.
+      resetAllWhenMocks();
+      when(global.browser.cookies.getAll)
+        .calledWith({ domain: '' })
+        .mockResolvedValue([] as never);
+    });
+    it('should not even probe the cookies API outside of Firefox', async () => {
+      await expect(
+        isFirstPartyIsolate({ browserDetect: browserName.Chrome }),
+      ).resolves.toEqual(false);
+      expect(global.browser.cookies.getAll).not.toHaveBeenCalled();
+    });
+    it('should still probe when the browser is not known yet', async () => {
+      await expect(isFirstPartyIsolate({})).resolves.toEqual(false);
+      expect(global.browser.cookies.getAll).toHaveBeenCalledTimes(1);
+    });
+    it('should probe the cookies API in Firefox', async () => {
+      await expect(
+        isFirstPartyIsolate({ browserDetect: browserName.Firefox }),
+      ).resolves.toEqual(false);
+      expect(global.browser.cookies.getAll).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1531,9 +1528,9 @@ describe('Library Functions', () => {
         .mockReturnValue('');
     });
     afterAll(() => {
-      global.browser.i18n.getMessage.clearMocks();
-      global.browser.runtime.getManifest.clearMocks();
-      global.browser.runtime.getURL.clearMocks();
+      global.browser.i18n.getMessage.mockClear();
+      global.browser.runtime.getManifest.mockClear();
+      global.browser.runtime.getURL.mockClear();
       jest.clearAllTimers();
     });
 
@@ -1605,7 +1602,7 @@ describe('Library Functions', () => {
       expect.assertions(3);
       const result = sleep(100).then((r) => {
         expect(r).toEqual(undefined);
-        expect(spySetTimeout).toBeCalledTimes(1);
+        expect(spySetTimeout).toHaveBeenCalledTimes(1);
         expect(spySetTimeout).toHaveBeenCalledWith(expect.any(Function), 250);
       });
       jest.runAllTimers();
@@ -1616,7 +1613,7 @@ describe('Library Functions', () => {
       expect.assertions(3);
       const result = sleep(1500).then((r) => {
         expect(r).toEqual(undefined);
-        expect(spySetTimeout).toBeCalledTimes(1);
+        expect(spySetTimeout).toHaveBeenCalledTimes(1);
         expect(spySetTimeout).toHaveBeenCalledWith(expect.any(Function), 1500);
       });
       jest.runAllTimers();
@@ -1627,7 +1624,7 @@ describe('Library Functions', () => {
       expect.assertions(3);
       const result = sleep(2345678901).then((r) => {
         expect(r).toEqual(undefined);
-        expect(spySetTimeout).toBeCalledTimes(1);
+        expect(spySetTimeout).toHaveBeenCalledTimes(1);
         expect(spySetTimeout).toHaveBeenCalledWith(
           expect.any(Function),
           2147483500,
@@ -1674,9 +1671,9 @@ describe('Library Functions', () => {
       jest.clearAllTimers();
     });
     afterAll(() => {
-      global.browser.i18n.getMessage.clearMocks();
-      global.browser.runtime.getManifest.clearMocks();
-      global.browser.runtime.getURL.clearMocks();
+      global.browser.i18n.getMessage.mockClear();
+      global.browser.runtime.getManifest.mockClear();
+      global.browser.runtime.getURL.mockClear();
     });
 
     it('should expect one call to browser.notifications.create', () => {
@@ -1697,17 +1694,12 @@ describe('Library Functions', () => {
       jest.runAllTimers();
       expect(browser.notifications.clear).toHaveBeenCalledTimes(1);
     });
-  });
 
-  describe('undefinedIsTrue()', () => {
-    it('should return true for undefined', () => {
-      expect(undefinedIsTrue(undefined)).toEqual(true);
-    });
-    it('should return true for true', () => {
-      expect(undefinedIsTrue(true)).toEqual(true);
-    });
-    it('should return false for false', () => {
-      expect(undefinedIsTrue(false)).toEqual(false);
+    it('should use the red icon, which exists in the extension', () => {
+      throwErrorNotification({ name: 'Test Error', message: 'An ERROR!' }, 1);
+      expect(global.browser.runtime.getURL).toHaveBeenCalledWith(
+        'icons/icon_48_red.png',
+      );
     });
   });
 

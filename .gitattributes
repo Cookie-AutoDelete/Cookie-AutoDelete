@@ -28,3 +28,6 @@
 *.xml text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf

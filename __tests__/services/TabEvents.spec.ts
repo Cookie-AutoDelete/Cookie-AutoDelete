@@ -19,14 +19,19 @@ import { initialState } from '../../src/redux/State';
 // tslint:disable-next-line: import-name
 import createStore from '../../src/redux/Store';
 import { ReduxAction, ReduxConstants } from '../../src/typings/ReduxConstants';
-import AlarmEvents from '../../src/services/AlarmEvents';
+import CleanupScheduler from '../../src/services/CleanupScheduler';
 import * as BrowserActionService from '../../src/services/BrowserActionService';
 import * as Lib from '../../src/services/Libs';
 import TabEvents from '../../src/services/TabEvents';
 import StoreUser from '../../src/services/StoreUser';
+import { SettingID, browserName } from '../../src/typings/Enums';
 
-jest.requireActual('../../src/services/AlarmEvents');
-const spyAlarmEvents: JestSpyObject = global.generateSpies(AlarmEvents);
+jest.requireActual('../../src/services/CleanupScheduler');
+// Static class methods are not enumerable, so spy on them explicitly.
+const spyScheduler = {
+  isPending: jest.spyOn(CleanupScheduler, 'isPending'),
+  schedule: jest.spyOn(CleanupScheduler, 'schedule'),
+};
 const spyBrowserActions: JestSpyObject =
   global.generateSpies(BrowserActionService);
 jest.requireActual('../../src/services/Libs');
@@ -65,8 +70,8 @@ class TestTabEvents extends TabEvents {
   public static getTabToDomain() {
     return TabEvents.tabToDomain;
   }
-  public static getOnTabUpdateDelay() {
-    return TabEvents.onTabUpdateDelay;
+  public static isTabUpdatePending(tabId: number) {
+    return TabEvents.pendingTabUpdates.has(tabId);
   }
 }
 
@@ -90,7 +95,6 @@ const sampleTab: browser.tabs.Tab = {
   isInReaderMode: false,
   lastAccessed: 12345678,
   pinned: false,
-  selected: true,
   url: 'https://www.example.com',
   windowId: 1,
 };
@@ -104,7 +108,7 @@ describe('TabEvents', () => {
       .calledWith(expect.any(Object))
       .mockResolvedValue([] as never);
     // Required so the actual cleaning functions being awaited won't run.
-    when(spyAlarmEvents.createActiveModeAlarm)
+    when(spyScheduler.schedule)
       .calledWith()
       .mockResolvedValue(undefined as never);
   });
@@ -125,7 +129,7 @@ describe('TabEvents', () => {
         .mockResolvedValue([testCookie] as never);
     });
 
-    const testCookie: browser.cookies.Cookie = {
+    const testCookie = {
       domain: 'domain.com',
       hostOnly: true,
       httpOnly: true,
@@ -136,7 +140,7 @@ describe('TabEvents', () => {
       session: true,
       storeId: 'firefox-default',
       value: 'test value',
-    };
+    } as browser.cookies.Cookie;
 
     it('should do nothing if url is undefined', async () => {
       await TabEvents.getAllCookieActions({ ...sampleTab, url: undefined });
@@ -313,7 +317,7 @@ describe('TabEvents', () => {
   describe('onTabUpdate', () => {
     beforeAll(() => {
       when(spyTabEvents.getAllCookieActions)
-        .calledWith()
+        .calledWith(expect.anything())
         .mockResolvedValue(undefined as any);
     });
     afterAll(() => {
@@ -350,18 +354,34 @@ describe('TabEvents', () => {
 
     it('should not queue getAllCookieActions if one is pending already', () => {
       TestStore.changeSetting(SettingID.DEBUG_MODE, true);
-      expect(TestTabEvents.getOnTabUpdateDelay()).toBe(false);
+      expect(TestTabEvents.isTabUpdatePending(0)).toBe(false);
       TabEvents.onTabUpdate(0, sampleChangeInfo, {
         ...sampleTab,
         status: 'complete',
       });
-      expect(TestTabEvents.getOnTabUpdateDelay()).toBe(true);
+      expect(TestTabEvents.isTabUpdatePending(0)).toBe(true);
       TabEvents.onTabUpdate(0, sampleChangeInfo, {
         ...sampleTab,
         status: 'complete',
       });
       jest.runAllTimers();
       expect(spyTabEvents.getAllCookieActions).toHaveBeenCalledTimes(1);
+      expect(TestTabEvents.isTabUpdatePending(0)).toBe(false);
+    });
+
+    it('should not drop the update of another tab while one is pending', () => {
+      TabEvents.onTabUpdate(1, sampleChangeInfo, {
+        ...sampleTab,
+        id: 1,
+        status: 'complete',
+      });
+      TabEvents.onTabUpdate(2, sampleChangeInfo, {
+        ...sampleTab,
+        id: 2,
+        status: 'complete',
+      });
+      jest.runAllTimers();
+      expect(spyTabEvents.getAllCookieActions).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -483,32 +503,64 @@ describe('TabEvents', () => {
   });
 
   describe('cleanFromTabEvents', () => {
-    afterAll(() => {
-      global.browser.alarms.get.mockRestore();
+    afterEach(() => {
+      spyScheduler.isPending.mockReset();
     });
 
     it('should do nothing if activeMode is disabled', async () => {
       await TabEvents.cleanFromTabEvents();
-      expect(spyAlarmEvents.createActiveModeAlarm).not.toHaveBeenCalled();
+      expect(spyScheduler.schedule).not.toHaveBeenCalled();
     });
 
-    it('should create an "alarm" for cleaning when activeMode is enabled', async () => {
-      when(global.browser.alarms.get)
-        .calledWith('activeModeAlarm')
-        .mockResolvedValue(undefined as never);
+    it('should schedule a cleanup when activeMode is enabled and none is pending', async () => {
+      spyScheduler.isPending.mockResolvedValue(false);
       TestStore.changeSetting(SettingID.ACTIVE_MODE, true);
       TestStore.changeSetting(SettingID.CLEAN_DELAY, 1);
       await TabEvents.cleanFromTabEvents();
-      expect(spyAlarmEvents.createActiveModeAlarm).toHaveBeenCalledTimes(1);
+      expect(spyScheduler.schedule).toHaveBeenCalledTimes(1);
     });
 
-    it('should not create an alarm if one exists already when activeMode is enabled', async () => {
-      when(global.browser.alarms.get)
-        .calledWith('activeModeAlarm')
-        .mockResolvedValue({ name: 'activeModeAlarm' } as never);
+    it('should not schedule another cleanup if one is pending when activeMode is enabled', async () => {
+      spyScheduler.isPending.mockResolvedValue(true);
       TestStore.changeSetting(SettingID.ACTIVE_MODE, true);
       await TabEvents.cleanFromTabEvents();
-      expect(spyAlarmEvents.createActiveModeAlarm).not.toHaveBeenCalled();
+      expect(spyScheduler.schedule).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('tabToDomain persistence (the background can be suspended)', () => {
+    afterEach(() => {
+      global.browser.storage.session.get.mockReset();
+      global.browser.storage.session.set.mockReset();
+    });
+
+    it('should restore the tab to domain map from session storage', async () => {
+      global.browser.storage.session.get.mockResolvedValue({
+        tabToDomain: { 5: 'restored.com' },
+      });
+      await TabEvents.restore();
+      expect(global.browser.storage.session.get).toHaveBeenCalledWith(
+        'tabToDomain',
+      );
+      expect(TestTabEvents.getTabToDomain()).toEqual({ 5: 'restored.com' });
+    });
+
+    it('should start empty if nothing was stored', async () => {
+      global.browser.storage.session.get.mockResolvedValue({});
+      await TabEvents.restore();
+      expect(TestTabEvents.getTabToDomain()).toEqual({});
+    });
+
+    it('should save the map when a tab gets its first domain', async () => {
+      global.browser.storage.session.get.mockResolvedValue({});
+      await TabEvents.restore();
+      TabEvents.onDomainChange(3, sampleChangeInfo, {
+        ...sampleTab,
+        status: 'complete',
+      });
+      expect(global.browser.storage.session.set).toHaveBeenCalledWith({
+        tabToDomain: { 3: 'example.com' },
+      });
     });
   });
 });

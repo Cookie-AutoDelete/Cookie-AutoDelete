@@ -11,7 +11,7 @@
  * SOFTWARE.
  */
 
-export const enum ReduxConstants {
+export enum ReduxConstants {
   ADD_EXPRESSION = 'ADD_EXPRESSION',
   CLEAR_EXPRESSIONS = 'CLEAR_EXPRESSIONS',
   REMOVE_EXPRESSION = 'REMOVE_EXPRESSION',

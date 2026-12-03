@@ -10,6 +10,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { ListType, SettingID, browserName } from '../../../typings/Enums';
+
 import * as React from 'react';
 import { connect } from 'react-redux';
 import { Dispatch } from 'redux';
@@ -20,6 +22,7 @@ import {
 } from '../../../redux/Actions';
 import {
   cadLog,
+  detectBrowser,
   getMatchedExpressions,
   getSetting,
   validateExpressionDomain,
@@ -314,7 +317,6 @@ class Expressions extends React.Component<ExpressionProps> {
       ((browser) => {
         switch (browser) {
           case browserName.Chrome:
-          case browserName.Opera:
             return '0';
           case browserName.Firefox:
           default:
@@ -331,12 +333,6 @@ class Expressions extends React.Component<ExpressionProps> {
         });
       });
     });
-  }
-
-  public getDerivedStateFromProps(nextProps: ExpressionProps) {
-    if (!nextProps.contextualIdentities) {
-      this.changeStoreIdTab('default');
-    }
   }
 
   // Change the id of the storeId for the container tabs
@@ -481,7 +477,7 @@ class Expressions extends React.Component<ExpressionProps> {
               <IconButton
                 tag="button"
                 className="btn-dark"
-                iconName="list-alt"
+                iconName="rectangle-list"
                 role="button"
                 onClick={() => this.createDefaultOptions()}
                 text={browser.i18n.getMessage(
@@ -660,7 +656,7 @@ class Expressions extends React.Component<ExpressionProps> {
 const mapStateToProps = (state: State) => {
   const { cache, lists } = state;
   return {
-    bName: cache.browserDetect || (browserDetect() as browserName),
+    bName: cache.browserDetect || detectBrowser(),
     cache,
     contextualIdentities: getSetting(
       state,

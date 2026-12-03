@@ -10,6 +10,14 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import {
+  ListType,
+  ReasonClean,
+  ReasonKeep,
+  SettingID,
+  SiteDataType,
+} from '../../typings/Enums';
+
 import * as React from 'react';
 import { connect } from 'react-redux';
 import { Dispatch } from 'redux';
@@ -21,7 +29,6 @@ import {
   siteDataToBrowser,
   throwErrorNotification,
 } from '../../services/Libs';
-import { FilterOptions } from '../../typings/Enums';
 import { ReduxAction } from '../../typings/ReduxConstants';
 import IconButton from './IconButton';
 
@@ -32,7 +39,7 @@ const createSummary = (cleanupObj: ActivityLog) => {
   });
   if (cleanupObj.browsingDataCleanup) {
     Object.values(cleanupObj.browsingDataCleanup).forEach((sd) => {
-      sd && sd.forEach((domain) => domainSet.add(domain));
+      sd?.forEach((domain) => domainSet.add(domain));
     });
   }
 
@@ -71,13 +78,15 @@ const createDetailedSummary = (cleanReasonObjects: CleanReasonObject[]) => {
   );
 };
 
-const returnReasonMessages = (cleanReasonObject: CleanReasonObject) => {
+export const returnReasonMessages = (cleanReasonObject: CleanReasonObject) => {
   const { reason } = cleanReasonObject;
   const { hostname, mainDomain } = cleanReasonObject.cookie;
   const matchedExpression = cleanReasonObject.expression;
   switch (reason) {
     case ReasonClean.CADSiteDataCookie:
-    case ReasonClean.ExpiredCookie: {
+    case ReasonClean.CADSiteDataCookieRestart:
+    case ReasonClean.ExpiredCookie:
+    case ReasonClean.ExpiredCookieRestart: {
       return browser.i18n.getMessage(reason, [hostname]);
     }
     case ReasonKeep.OpenTabs: {
@@ -123,7 +132,6 @@ interface DispatchProps {
 }
 
 interface OwnProps {
-  decisionFilter: FilterOptions;
   numberToShow?: number;
 }
 
@@ -150,8 +158,7 @@ const restoreCookies = async (
       if (obj.cookie.preparedCookieDomain.startsWith('file:')) {
         cadLog(
           {
-            msg:
-              'Cookie appears to come from a local file.  Cannot be restored normally.',
+            msg: 'Cookie appears to come from a local file.  Cannot be restored normally.',
             type: 'warn',
             x: obj.cookie,
           },
@@ -216,8 +223,7 @@ const restoreCookies = async (
       );
       cadLog(
         {
-          msg:
-            'An Error occurred while trying to restore cookie(s).  The rest of the cookies to restore are not processed.',
+          msg: 'An Error occurred while trying to restore cookie(s).  The rest of the cookies to restore are not processed.',
           type: 'error',
           x: e,
         },
@@ -236,6 +242,8 @@ const restoreCookies = async (
 
 const ActivityTable: React.FunctionComponent<ActivityTableProps> = (props) => {
   const { activityLog, cache, numberToShow, state, onRemoveActivity } = props;
+  // Only one entry is open at a time (accordion); keyed by time so removing entries keeps it right.
+  const [openKey, setOpenKey] = React.useState<string | null>(null);
   if (props.activityLog.length === 0) {
     return (
       <div className="alert alert-primary" role="alert">
@@ -256,6 +264,8 @@ const ActivityTable: React.FunctionComponent<ActivityTableProps> = (props) => {
       }}
     >
       {filtered.map((log, index) => {
+        const logKey = String(log.dateTime);
+        const isOpen = openKey === logKey;
         const summary = createSummary(log);
         const message = browser.i18n.getMessage('notificationContent', [
           log.recentlyCleaned.toString(),
@@ -267,7 +277,7 @@ const ActivityTable: React.FunctionComponent<ActivityTableProps> = (props) => {
         );
         const storeIdEntries = Object.entries(log.storeIds);
         return (
-          <div key={index} className="card">
+          <div key={logKey} className="card">
             <div
               style={{ display: 'flex' }}
               className="card-header"
@@ -275,12 +285,12 @@ const ActivityTable: React.FunctionComponent<ActivityTableProps> = (props) => {
             >
               {(log.recentlyCleaned > 0 && (
                 <IconButton
-                  className={'btn-primary mr-auto'}
-                  iconName={'undo'}
+                  className={'btn-primary me-auto'}
+                  iconName={'rotate-left'}
                   onClick={() => restoreCookies(state, log, onRemoveActivity)}
                   title={browser.i18n.getMessage('restoreText')}
                 />
-              )) || <div className={'mr-auto'} style={{ minWidth: '42px' }} />}
+              )) || <div className={'me-auto'} style={{ minWidth: '42px' }} />}
               <h5
                 className="mb-0"
                 style={{
@@ -288,11 +298,10 @@ const ActivityTable: React.FunctionComponent<ActivityTableProps> = (props) => {
                 }}
               >
                 <button
-                  className="btn btn-link collapsed"
+                  className={`btn btn-link${isOpen ? '' : ' collapsed'}`}
                   type="button"
-                  data-toggle="collapse"
-                  data-target={`#collapse${index}`}
-                  aria-expanded="false"
+                  onClick={() => setOpenKey(isOpen ? null : logKey)}
+                  aria-expanded={isOpen}
                   aria-controls={`collapse${index}`}
                 >
                   {`${new Date(log.dateTime).toLocaleString([], {
@@ -301,7 +310,7 @@ const ActivityTable: React.FunctionComponent<ActivityTableProps> = (props) => {
                 </button>
               </h5>
               <IconButton
-                className={'btn-outline-danger ml-auto'}
+                className={'btn-outline-danger ms-auto'}
                 iconName={'trash'}
                 onClick={() => onRemoveActivity(log)}
                 title={browser.i18n.getMessage('removeActivityLogEntryText')}
@@ -309,9 +318,8 @@ const ActivityTable: React.FunctionComponent<ActivityTableProps> = (props) => {
             </div>
             <div
               id={`collapse${index}`}
-              className="collapse"
+              className={`collapse${isOpen ? ' show' : ''}`}
               aria-labelledby={`heading${index}`}
-              data-parent="#accordion"
             >
               <div className="card-body">
                 {browsingDataEntries.map(([siteData, domains]) => {

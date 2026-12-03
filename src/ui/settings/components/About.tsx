@@ -10,9 +10,11 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { SettingID, browserName } from '../../../typings/Enums';
+
 import * as React from 'react';
 import { connect } from 'react-redux';
-import { cadLog, isFirefox } from '../../../services/Libs';
+import { cadLog, detectBrowser, isFirefox } from '../../../services/Libs';
 import IconButton from '../../common_components/IconButton';
 
 const styles = {
@@ -71,6 +73,46 @@ const settingOrder = [
 ];
 
 type AboutProps = OwnProps & StateProps;
+
+/** Copies a debug textarea to the clipboard and reports the result next to the button. */
+const copyDebugText = (id: 'debugInfo' | 'debugSettings'): void => {
+  const textarea = document.getElementById(id) as HTMLTextAreaElement | null;
+  const spanCopy = document.getElementById(`copy-${id}`);
+  if (!textarea || !spanCopy) {
+    cadLog(
+      {
+        type: 'error',
+        msg: `Could not find either textarea or span for ${id}`,
+      },
+      true,
+    );
+    return;
+  }
+  if (!textarea.value) {
+    cadLog(
+      {
+        type: 'error',
+        msg: `Could not get the text from textarea for ${id}`,
+      },
+      true,
+    );
+    return;
+  }
+  navigator.clipboard.writeText(textarea.value).then(
+    () => {
+      spanCopy.classList.add('text-success');
+      spanCopy.innerText = browser.i18n.getMessage('copySuccessText');
+    },
+    () => {
+      spanCopy.classList.add('text-danger');
+      spanCopy.innerText = browser.i18n.getMessage('copyFailedText');
+    },
+  );
+  setTimeout(() => {
+    spanCopy.innerText = '';
+    spanCopy.classList.remove('text-danger', 'text-success');
+  }, 5000);
+};
 
 class About extends React.Component<AboutProps> {
   public render() {
@@ -159,8 +201,7 @@ class About extends React.Component<AboutProps> {
           cols={40}
           readOnly={true}
           style={{ resize: 'none' }}
-        >
-          {`- OS: ${platformInfo.arch} ${
+          value={`- OS: ${platformInfo.arch} ${
             platformOS[platformInfo.os]
           } (Please add OS version on paste)\n- Browser Info: ${bName} ${
             isFirefox(cache)
@@ -169,49 +210,12 @@ class About extends React.Component<AboutProps> {
           }\n- CookieAutoDelete Version: ${
             browser.runtime.getManifest().version
           }`}
-        </textarea>
+        />
         <br />
         <IconButton
           className="btn-primary"
           role="button"
-          onClick={() => {
-            const textDebug = document.getElementById('debugInfo');
-            const spanCopy = document.getElementById('copy-debugInfo');
-            if (!textDebug || !spanCopy) {
-              cadLog(
-                {
-                  type: 'error',
-                  msg: 'Could not find either textarea or span for debugInfo',
-                },
-                true,
-              );
-              return;
-            }
-            if (!textDebug.textContent) {
-              cadLog(
-                {
-                  type: 'error',
-                  msg: 'Could not get textContent from textarea for debugInfo',
-                },
-                true,
-              );
-              return;
-            }
-            navigator.clipboard.writeText(textDebug.textContent).then(
-              () => {
-                spanCopy.classList.add('text-success');
-                spanCopy.innerText = browser.i18n.getMessage('copySuccessText');
-              },
-              () => {
-                spanCopy.classList.add('text-danger');
-                spanCopy.innerText = browser.i18n.getMessage('copyFailedText');
-              },
-            );
-            setTimeout(() => {
-              spanCopy.innerText = '';
-              spanCopy.classList.remove('text-danger', 'text-success');
-            }, 5000);
-          }}
+          onClick={() => copyDebugText('debugInfo')}
           iconName="copy"
           title={browser.i18n.getMessage('copyToClipboardText')}
           text={browser.i18n.getMessage('copyToClipboardText')}
@@ -232,44 +236,7 @@ class About extends React.Component<AboutProps> {
         <IconButton
           className="btn-primary"
           role="button"
-          onClick={() => {
-            const textDebug = document.getElementById('debugSettings');
-            const spanCopy = document.getElementById('copy-debugSettings');
-            if (!textDebug || !spanCopy) {
-              cadLog(
-                {
-                  type: 'error',
-                  msg: 'Could not find either textarea or span for debugSettings',
-                },
-                true,
-              );
-              return;
-            }
-            if (!textDebug.textContent) {
-              cadLog(
-                {
-                  type: 'error',
-                  msg: 'Could not get textContent from textarea for debugSettings',
-                },
-                true,
-              );
-              return;
-            }
-            navigator.clipboard.writeText(textDebug.textContent).then(
-              () => {
-                spanCopy.classList.add('text-success');
-                spanCopy.innerText = browser.i18n.getMessage('copySuccessText');
-              },
-              () => {
-                spanCopy.classList.add('text-danger');
-                spanCopy.innerText = browser.i18n.getMessage('copyFailedText');
-              },
-            );
-            setTimeout(() => {
-              spanCopy.innerText = '';
-              spanCopy.classList.remove('text-danger', 'text-success');
-            }, 5000);
-          }}
+          onClick={() => copyDebugText('debugSettings')}
           iconName="copy"
           title={browser.i18n.getMessage('copyToClipboardText')}
           text={browser.i18n.getMessage('copyToClipboardText')}
@@ -286,7 +253,7 @@ class About extends React.Component<AboutProps> {
 const mapStateToProps = (state: State) => {
   const { cache, settings } = state;
   return {
-    bName: cache.browserDetect || (browserDetect() as browserName),
+    bName: cache.browserDetect || detectBrowser(),
     cache,
     platformInfo: cache.platformInfo,
     settings,

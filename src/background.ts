@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2017-2022 Kenny Do and CAD Team (https://github.com/Cookie-AutoDelete/Cookie-AutoDelete/graphs/contributors)
+ * Copyright (c) 2017-2025 Kenny Do and CAD Team (https://github.com/Cookie-AutoDelete/Cookie-AutoDelete/graphs/contributors)
  * Licensed under MIT (https://github.com/Cookie-AutoDelete/Cookie-AutoDelete/blob/3.X.X-Branch/LICENSE)
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
@@ -10,30 +10,45 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import { Store } from 'redux';
+import type { Store } from 'redux';
 import { cookieCleanup, validateSettings } from './redux/Actions';
-import createStore from './redux/Store';
+import createStore, { actions } from './redux/Store';
+import { sanitizeState } from './redux/Migrate';
+import { createBridgeServer } from './redux/StoreBridge';
 import {
   checkIfProtected,
   setGlobalIcon,
 } from './services/BrowserActionService';
+import CleanupScheduler from './services/CleanupScheduler';
 import ContextMenuEvents from './services/ContextMenuEvents';
+import ContextualIdentitiesEvents from './services/ContextualIdentitiesEvents';
 import CookieEvents from './services/CookieEvents';
+import { cadLog, detectBrowser, getSetting } from './services/Libs';
 import {
-  cadLog,
-  convertVersionToNumber,
-  eventListenerActions,
-  extractMainDomain,
-  getSetting,
-  sleep,
-} from './services/Libs';
+  notifyPopups,
+  onPopupConnect,
+  POPUP_PORT_PREFIX,
+} from './services/PopupPortService';
+import { getSession, setSession } from './services/SessionState';
+import SettingService from './services/SettingService';
 import StoreUser from './services/StoreUser';
 import TabEvents from './services/TabEvents';
+import { browserName, SettingID } from './typings/Enums';
 import { ReduxAction, ReduxConstants } from './typings/ReduxConstants';
-import ContextualIdentitiesEvents from './services/ContextualIdentitiesEvents';
-import SettingService from './services/SettingService';
 
-let store: Store<State, ReduxAction>;
+/**
+ * Manifest V3 lifecycle: the background (service worker / event page) can be
+ * suspended at any time and woken by any event, so
+ *  - every listener below is registered synchronously, at the top level, and
+ *    waits for `ready` (the restored store) before it does anything;
+ *  - nothing that must survive a wake-up is kept only in memory (see
+ *    SessionState.ts), and the once-per-browser-session work runs only when
+ *    the `cadSessionStarted` flag in storage.session is missing.
+ */
+type AppStore = Store<State, ReduxAction>;
+
+// Set once the store has been restored; only used by code that runs after `ready`.
+let appStore: AppStore;
 
 // Delay saving to disk to queue up actions
 let delaySave = false;
@@ -43,186 +58,140 @@ const saveToStorage = () => {
     setTimeout(() => {
       delaySave = false;
       return browser.storage.local.set({
-        state: JSON.stringify(store.getState()),
+        state: JSON.stringify(appStore.getState()),
       });
     }, 1000);
   }
 };
 
-const onStartUp = async () => {
+const parseState = (raw: unknown): Partial<State> => {
+  try {
+    return typeof raw === 'string' ? sanitizeState(JSON.parse(raw)) : {};
+  } catch {
+    return {};
+  }
+};
+
+const addCache = (store: AppStore, key: string, value: unknown) =>
+  store.dispatch({
+    payload: { key, value },
+    type: ReduxConstants.ADD_CACHE,
+  });
+
+/** The part of start-up that must finish before the store is subscribed. */
+const startSessionCache = async (store: AppStore) => {
   const mf = browser.runtime.getManifest();
-  browser.browserAction.setTitle({
+  browser.action.setTitle({
     title: `${mf.name} ${mf.version} [STARTING UP...] (0)`,
   });
-  const storage = await browser.storage.local.get();
-  let stateFromStorage;
-  try {
-    if (storage.state) {
-      stateFromStorage = JSON.parse(storage.state as string);
-    } else {
-      stateFromStorage = {};
-    }
-  } catch (err) {
-    stateFromStorage = {};
-  }
-  store = createStore(stateFromStorage);
-
-  store.dispatch({
-    type: ReduxConstants.ON_STARTUP,
-  });
+  store.dispatch({ type: ReduxConstants.ON_STARTUP });
   // Store the FF version in cache
-  if (browserDetect() === browserName.Firefox) {
+  if (detectBrowser() === browserName.Firefox) {
     const browserInfo = await browser.runtime.getBrowserInfo();
-    const browserVersion = Number.parseInt(browserInfo.version);
-    store.dispatch({
-      payload: {
-        key: 'browserVersion',
-        value: browserVersion,
-      },
-      type: ReduxConstants.ADD_CACHE,
-    });
-    store.dispatch({
-      payload: {
-        key: 'browserInfo',
-        value: browserInfo,
-      },
-      type: ReduxConstants.ADD_CACHE,
-    });
+    addCache(store, 'browserVersion', Number.parseInt(browserInfo.version));
+    addCache(store, 'browserInfo', browserInfo);
   }
   // Store which browser environment in cache
-  store.dispatch({
-    payload: {
-      key: 'browserDetect',
-      value: browserDetect(),
-    },
-    type: ReduxConstants.ADD_CACHE,
-  });
-
+  addCache(store, 'browserDetect', detectBrowser());
   // Store platform in cache
   const platformInfo = await browser.runtime.getPlatformInfo();
-  store.dispatch({
-    payload: {
-      key: 'platformInfo',
-      value: platformInfo,
-    },
-    type: ReduxConstants.ADD_CACHE,
-  });
-  store.dispatch({
-    payload: {
-      key: 'platformOs',
-      value: platformInfo.os,
-    },
-    type: ReduxConstants.ADD_CACHE,
-  });
+  addCache(store, 'platformInfo', platformInfo);
+  addCache(store, 'platformOs', platformInfo.os);
+};
 
-  // This is important to initialize the Store for all classes that extend from this
-  StoreUser.init(store);
-
-  SettingService.init();
-  store.subscribe(SettingService.onSettingsChange);
-  store.subscribe(saveToStorage);
-
+const startSessionUI = async (store: AppStore) => {
+  const mf = browser.runtime.getManifest();
   store.dispatch<any>(validateSettings());
-
   await setGlobalIcon(
     getSetting(store.getState(), SettingID.ACTIVE_MODE) as boolean,
   );
-
   await checkIfProtected(store.getState());
-
-  browser.tabs.onUpdated.addListener(TabEvents.onDomainChange);
-  browser.tabs.onUpdated.addListener(TabEvents.onTabDiscarded);
-  browser.tabs.onUpdated.addListener(TabEvents.onTabUpdate);
-  browser.tabs.onRemoved.addListener(TabEvents.onDomainChangeRemove);
-  browser.tabs.onRemoved.addListener(TabEvents.cleanFromTabEvents);
-
-  // This should update the cookie badge count when cookies are changed.
-  browser.cookies.onChanged.addListener(CookieEvents.onCookieChanged);
-
-  if (browser.contextMenus) {
-    ContextMenuEvents.menuInit();
-  }
-
-  if (browser.contextualIdentities) {
-    await ContextualIdentitiesEvents.init();
-  }
-  browser.browserAction.setTitle({
+  // Menus and container names are rebuilt once per session, never per wake-up.
+  await ContextMenuEvents.menuRebuild();
+  await ContextualIdentitiesEvents.init();
+  browser.action.setTitle({
     title: `${mf.name} ${mf.version} [READY] (0)`,
   });
 };
 
-// Keeps a memory of all runtime ports for popups.  Should only be one but just in case.
-const cookiePopupPorts: browser.runtime.Port[] = [];
+const initialize = async (): Promise<AppStore> => {
+  const [{ state: rawState }, sessionStarted] = await Promise.all([
+    browser.storage.local.get('state'),
+    getSession('cadSessionStarted'),
+  ]);
+  const store = createStore(parseState(rawState));
+  const isNewSession = !sessionStarted;
 
-async function onCookiePopupUpdates(changeInfo: {
-  removed: boolean;
-  cookie: browser.cookies.Cookie;
-  cause: browser.cookies.OnChangedCause;
-}) {
-  const cDomain = extractMainDomain(changeInfo.cookie.domain);
-  cookiePopupPorts.forEach((p) => {
-    if (!p.name) return;
-    if (!p.name.startsWith('popupCAD_')) return;
-    const pn = p.name.slice(9).split(',');
-    if (pn[0].endsWith(changeInfo.cookie.domain) || pn[0].endsWith(cDomain)) {
-      p.postMessage({ cookieUpdated: true });
-    }
-  });
-}
+  if (isNewSession) await startSessionCache(store);
 
-function handleConnect(p: browser.runtime.Port) {
-  if (!p.name || !p.name.startsWith('popupCAD_')) return;
-  eventListenerActions(
-    browser.cookies.onChanged,
-    onCookiePopupUpdates,
-    EventListenerAction.ADD,
-  );
-  p.onMessage.addListener((m) => {
-    cadLog(
-      {
-        msg: 'Received unexpected message from CAD Popup',
-        type: 'warn',
-        x: JSON.stringify(m),
-      },
-      true,
-    );
-  });
-  p.onDisconnect.addListener((dp: browser.runtime.Port) => {
-    if (cookiePopupPorts.length - 1 === 0) {
-      eventListenerActions(
-        browser.cookies.onChanged,
-        onCookiePopupUpdates,
-        EventListenerAction.REMOVE,
-      );
-    }
-    if (!dp.name) return;
-    const i: number = cookiePopupPorts.findIndex((pp: browser.runtime.Port) => {
-      if (!pp.name) return false;
-      return pp.name === dp.name;
-    });
-    if (i !== -1) {
-      cookiePopupPorts.splice(i, 1);
-    }
-  });
-  p.postMessage({ cookieUpdated: true });
-  cookiePopupPorts.push(p);
-}
+  // This is important to initialize the Store for all classes that extend from this
+  appStore = store;
+  StoreUser.init(store);
+  SettingService.init();
+  store.subscribe(SettingService.onSettingsChange);
+  store.subscribe(saveToStorage);
 
-browser.runtime.onConnect.addListener(handleConnect);
+  await TabEvents.restore();
+  if (isNewSession) {
+    await startSessionUI(store);
+    await setSession({ cadSessionStarted: true });
+  }
+  // A cleanup may have come due while the background was suspended.
+  await CleanupScheduler.resume();
 
-onStartUp().then(() => {
   cadLog(
     {
-      msg: `background.onStartUp has been executed`,
+      msg: `background.initialize has been executed (new session: ${isNewSession})`,
       type: 'info',
     },
     getSetting(store.getState(), SettingID.DEBUG_MODE) as boolean,
   );
+  return store;
+};
+
+const ready: Promise<AppStore> = initialize();
+ready.catch((e) => {
+  // eslint-disable-next-line no-console
+  console.error('Cookie AutoDelete failed to start', e);
 });
-browser.runtime.onStartup.addListener(async () => {
-  await awaitStore();
-  if (getSetting(store.getState(), SettingID.ACTIVE_MODE) === true) {
-    if (getSetting(store.getState(), SettingID.ENABLE_GREYLIST) === true) {
+
+/** Wraps a listener so it runs only after the store has been restored. */
+const gated =
+  <A extends unknown[]>(fn: (...args: A) => unknown) =>
+  (...args: A): void => {
+    ready
+      .then(() => fn(...args))
+      .catch((e) => {
+        // eslint-disable-next-line no-console
+        console.error('Cookie AutoDelete listener failed', e);
+      });
+  };
+
+const greyCleanup = () => {
+  if (getSetting(appStore.getState(), SettingID.ACTIVE_MODE)) {
+    cadLog(
+      {
+        msg: `background.greyCleanup:  dispatching browser restart greyCleanup.`,
+      },
+      getSetting(appStore.getState(), SettingID.DEBUG_MODE) as boolean,
+    );
+    appStore.dispatch<any>(
+      cookieCleanup({
+        greyCleanup: true,
+        ignoreOpenTabs: getSetting(
+          appStore.getState(),
+          SettingID.CLEAN_OPEN_TABS_STARTUP,
+        ),
+      }),
+    );
+  }
+};
+
+const onBrowserStartup = async () => {
+  const state = appStore.getState();
+  const debug = getSetting(state, SettingID.DEBUG_MODE) === true;
+  if (getSetting(state, SettingID.ACTIVE_MODE) === true) {
+    if (getSetting(state, SettingID.ENABLE_GREYLIST) === true) {
       let isFFSessionRestore = false;
       const startupTabs = await browser.tabs.query({ windowType: 'normal' });
       startupTabs.forEach((tab) => {
@@ -236,7 +205,7 @@ browser.runtime.onStartup.addListener(async () => {
             msg: 'Found a tab with [ about:sessionrestore ] in Firefox. Skipping Grey startup cleanup this time.',
             type: 'info',
           },
-          getSetting(store.getState(), SettingID.DEBUG_MODE) === true,
+          debug,
         );
       }
     } else {
@@ -245,120 +214,77 @@ browser.runtime.onStartup.addListener(async () => {
           msg: 'GreyList Cleanup setting is disabled.  Not cleaning cookies on startup.',
           type: 'info',
         },
-        getSetting(store.getState(), SettingID.DEBUG_MODE) === true,
+        debug,
       );
     }
   }
-  await checkIfProtected(store.getState());
-});
-browser.runtime.onInstalled.addListener(async (details) => {
-  await awaitStore();
-  await checkIfProtected(store.getState());
+  await checkIfProtected(appStore.getState());
+};
+
+const onInstalled = async (details: browser.runtime._OnInstalledDetails) => {
+  await checkIfProtected(appStore.getState());
   switch (details.reason) {
     case 'install':
       await browser.runtime.openOptionsPage();
       break;
     case 'update':
       // Validate Settings to get new settings (if any).
-      store.dispatch<any>(validateSettings());
-      if (convertVersionToNumber(details.previousVersion) < 350) {
-        // Migrate State Setting Name localstorageCleanup to localStorageCleanup
-        if (store.getState().settings[SettingID.CLEANUP_LOCALSTORAGE_OLD]) {
-          store.dispatch({
-            payload: {
-              name: SettingID.CLEANUP_LOCALSTORAGE,
-              value: store.getState().settings[
-                SettingID.CLEANUP_LOCALSTORAGE_OLD
-              ].value as boolean,
-            },
-            type: ReduxConstants.UPDATE_SETTING,
-          });
-        }
-        // Migrate Expression Option 'cleanLocalStorage' to cleanSiteData: [ LocalStorage ]
-        Object.values(store.getState().lists).forEach((list) => {
-          list.forEach((exp) => {
-            // Only migrate if cleanSiteData array is undefined/empty.
-            if (exp.cleanLocalStorage && !exp.cleanSiteData) {
-              store.dispatch({
-                payload: {
-                  ...exp,
-                  cleanSiteData: [SiteDataType.LOCALSTORAGE],
-                },
-                type: ReduxConstants.UPDATE_EXPRESSION,
-              });
-            }
-          });
-        });
-        // Migrate Settings [uncheck 'Keep LocalStorage' on New [GREY/WHITE] Expressions]
-        // Only does this if either was checked.
-        for (const lt of [ListType.GREY, ListType.WHITE]) {
-          if (
-            getSetting(
-              store.getState(),
-              `${lt.toLowerCase()}CleanLocalstorage` as SettingID,
-            )
-          ) {
-            const containers = new Set<string>(
-              Object.keys(store.getState().lists),
-            );
-            containers.add('default');
-            if (getSetting(store.getState(), SettingID.CONTEXTUAL_IDENTITIES)) {
-              const contextualIdentitiesObjects =
-                await browser.contextualIdentities.query({});
-              contextualIdentitiesObjects.forEach((c) =>
-                containers.add(c.cookieStoreId),
-              );
-            }
-            containers.forEach((list) => {
-              store.dispatch({
-                payload: {
-                  expression: `_Default:${lt}`,
-                  cleanSiteData: [SiteDataType.LOCALSTORAGE],
-                  listType: lt,
-                  storeId: list,
-                },
-                type: ReduxConstants.ADD_EXPRESSION,
-              });
-            });
-          }
-        }
-      }
-      if (convertVersionToNumber(details.previousVersion) < 300) {
-        store.dispatch({
-          type: ReduxConstants.RESET_COOKIE_DELETED_COUNTER,
-        });
-      }
-      if (getSetting(store.getState(), SettingID.ENABLE_NEW_POPUP)) {
+      appStore.dispatch<any>(validateSettings());
+      if (getSetting(appStore.getState(), SettingID.ENABLE_NEW_POPUP)) {
         await browser.runtime.openOptionsPage();
       }
       break;
     default:
       break;
   }
+};
+
+const onBridgeConnect = createBridgeServer(ready, actions);
+
+// ---- Listeners: all registered synchronously, in the same turn as the script.
+browser.runtime.onConnect.addListener((port) => {
+  if (port.name.startsWith(POPUP_PORT_PREFIX)) {
+    onPopupConnect(port);
+  } else {
+    onBridgeConnect(port);
+  }
 });
+browser.runtime.onStartup.addListener(gated(onBrowserStartup));
+browser.runtime.onInstalled.addListener(gated(onInstalled));
 
-const awaitStore = async () => {
-  while (!store) {
-    await sleep(250);
-  }
-};
+browser.tabs.onUpdated.addListener(gated(TabEvents.onDomainChange));
+browser.tabs.onUpdated.addListener(gated(TabEvents.onTabDiscarded));
+browser.tabs.onUpdated.addListener(gated(TabEvents.onTabUpdate));
+browser.tabs.onRemoved.addListener(gated(TabEvents.onDomainChangeRemove));
+browser.tabs.onRemoved.addListener(gated(TabEvents.cleanFromTabEvents));
 
-const greyCleanup = () => {
-  if (getSetting(store.getState(), SettingID.ACTIVE_MODE)) {
-    cadLog(
-      {
-        msg: `background.greyCleanup:  dispatching browser restart greyCleanup.`,
-      },
-      getSetting(store.getState(), SettingID.DEBUG_MODE) as boolean,
-    );
-    store.dispatch<any>(
-      cookieCleanup({
-        greyCleanup: true,
-        ignoreOpenTabs: getSetting(
-          store.getState(),
-          SettingID.CLEAN_OPEN_TABS_STARTUP,
-        ),
-      }),
-    );
-  }
-};
+// This should update the cookie badge count (and open popups) when cookies change.
+browser.cookies.onChanged.addListener(
+  gated((changeInfo: Parameters<typeof CookieEvents.onCookieChanged>[0]) => {
+    notifyPopups(changeInfo);
+    return CookieEvents.onCookieChanged(changeInfo);
+  }),
+);
+
+browser.alarms.onAlarm.addListener(gated(CleanupScheduler.onAlarm));
+
+// Not available on every platform (e.g. Firefox Android has no context menus
+// and Chrome has no containers).
+browser.contextMenus?.onClicked.addListener(
+  gated(async (info: browser.menus.OnClickData, tab?: browser.tabs.Tab) => {
+    const clickedTab =
+      tab ??
+      (await browser.tabs.query({ active: true, currentWindow: true }))[0];
+    if (clickedTab)
+      await ContextMenuEvents.onContextMenuClicked(info, clickedTab);
+  }),
+);
+browser.contextualIdentities?.onCreated.addListener(
+  gated(ContextualIdentitiesEvents.onContainerCreated),
+);
+browser.contextualIdentities?.onRemoved.addListener(
+  gated(ContextualIdentitiesEvents.onContainerRemoved),
+);
+browser.contextualIdentities?.onUpdated.addListener(
+  gated(ContextualIdentitiesEvents.onContainerUpdated),
+);

@@ -12,7 +12,12 @@
  */
 
 import ipaddr from 'ipaddr.js';
-import shortid from 'shortid';
+import {
+  ListType,
+  SettingID,
+  SiteDataType,
+  browserName,
+} from '../typings/Enums';
 
 /* --- CONSTANTS --- */
 export const CADCOOKIENAME = 'CookieAutoDeleteBrowsingDataCleanup';
@@ -105,32 +110,6 @@ export const convertVersionToNumber = (version?: string): number => {
 };
 
 /**
- * Abstract Event Listener call to add/remove with checks.
- * @param event The event listener
- * @param listener The callback function to add/check/remove.
- * @param action The EventListenerAction (add/remove).
- */
-export const eventListenerActions = (
-  event: EvListener<any>,
-  listener: (...args: any[]) => void,
-  action: EventListenerAction,
-): void => {
-  if (!event || !event.hasListener) return;
-  switch (action) {
-    case EventListenerAction.ADD:
-      if (!event.hasListener(listener)) {
-        event.addListener(listener);
-      }
-      break;
-    case EventListenerAction.REMOVE:
-      if (event.hasListener(listener)) {
-        event.removeListener(listener);
-      }
-      break;
-  }
-};
-
-/**
  * Extract the main domain from sub domains
  *   - sub.sub.domain.com ==> domain.com
  * Local html directory/files will return itself
@@ -218,7 +197,7 @@ export const getAllCookiesForDomain = async (
     allCookies
       .filter((c) => c.domain === '' && regExp.test(c.path))
       .forEach((cc) => cookies.push(cc));
-  } else if (await isFirstPartyIsolate()) {
+  } else if (await isFirstPartyIsolate(state.cache)) {
     // Firefox Only - FirstPartyIsolation - original method
     cadLog(
       {
@@ -386,9 +365,22 @@ export const getHostname = (urlToGetHostName: string | undefined): string => {
       return hostname.slice(1, -1);
     }
     return hostname;
-  } catch (e) {
+  } catch {
     return '';
   }
+};
+
+// Compiling a RegExp for every expression on every cookie is the hot spot of a cleanup.
+const expressionRegExps = new Map<string, RegExp>();
+const MAX_CACHED_REGEXPS = 2000;
+const getExpressionRegExp = (exp: string): RegExp => {
+  let regExp = expressionRegExps.get(exp);
+  if (!regExp) {
+    regExp = new RegExp(globExpressionToRegExp(exp));
+    if (expressionRegExps.size >= MAX_CACHED_REGEXPS) expressionRegExps.clear();
+    expressionRegExps.set(exp, regExp);
+  }
+  return regExp;
 };
 
 /**
@@ -430,7 +422,7 @@ export const getMatchedExpressions = (
     } // Input not an IP.  Fallback to Regexp
     return search
       ? getSearchResults(exp, input)
-      : new RegExp(globExpressionToRegExp(exp)).test(input);
+      : getExpressionRegExp(exp).test(input);
   });
 };
 
@@ -459,7 +451,7 @@ export const getSearchResults = (
       exp1.endsWith(input) ||
       exp1.includes(ixp1)
     );
-  } catch (e) {
+  } catch {
     return false;
   }
 };
@@ -481,8 +473,7 @@ export const getStoreId = (state: State, storeId: string): string => {
     (!getSetting(state, SettingID.CONTEXTUAL_IDENTITIES) &&
       storeId !== 'firefox-private' &&
       isFirefox(state.cache)) ||
-    (isChrome(state.cache) && storeId === '0') ||
-    (state.cache.browserDetect === browserName.Opera && storeId === '0')
+    (isChrome(state.cache) && storeId === '0')
   ) {
     return 'default';
   }
@@ -536,6 +527,18 @@ export const isAWebpage = (URL: string | undefined): boolean => {
 };
 
 /**
+ * Detects the browser from the extension's own URL scheme. Works in service
+ * workers (no window/navigator access) and does not depend on UA sniffing.
+ */
+export const detectBrowser = (): browserName => {
+  const url = browser.runtime.getURL('');
+  if (typeof url !== 'string') return browserName.Unknown;
+  if (url.startsWith('moz-extension:')) return browserName.Firefox;
+  if (url.startsWith('chrome-extension:')) return browserName.Chrome;
+  return browserName.Unknown;
+};
+
+/**
  * Test if browser is Chrome
  * @param cache Cache containing browserDetect
  */
@@ -585,7 +588,12 @@ export const isFirefoxNotAndroid = (cache: CacheMap): boolean => {
  * Test for FirstPartyIsolation (Firefox).
  * Workaround for not needing Firefox 'Privacy' permission.
  */
-export const isFirstPartyIsolate = async (): Promise<boolean> => {
+export const isFirstPartyIsolate = async (
+  cache?: CacheMap,
+): Promise<boolean> => {
+  // Chrome has no first party isolation; skip the probe call there.
+  // An unknown browser is still probed.
+  if (cache && isChrome(cache)) return false;
   return browser.cookies
     .getAll({
       domain: '',
@@ -652,7 +660,7 @@ export const matchIPInExpression = (
         // eslint-disable-next-line @typescript-eslint/ban-ts-comment
         // @ts-ignore Needed otherwise TS complains about no compatibility in union signatures.
         return iip.match(ipaddr.parseCIDR(exp));
-      } catch (e) {
+      } catch {
         // Most likely an attempt to match IPv4 and IPv6 together,
         // or CIDR is invalid.
         return false;
@@ -680,7 +688,7 @@ export const parseCookieStoreId = (
  */
 export const prepareCleanupDomains = (
   domain: string,
-  bName: browserName = browserDetect() as browserName,
+  bName: browserName = detectBrowser(),
 ): string[] => {
   if (domain.trim() === '') return [];
   let d: string = domain.trim();
@@ -707,7 +715,7 @@ export const prepareCleanupDomains = (
     }
   }
 
-  if (bName === browserName.Chrome || bName === browserName.Opera) {
+  if (bName === browserName.Chrome) {
     const origins: string[] = [];
     for (const d of domains) {
       origins.push(`http://${d}`);
@@ -765,9 +773,9 @@ export const returnOptionalCookieAPIAttributes = (
     [x: string]: any;
   },
 ): Partial<CookiePropertiesCleanup> => {
-  // Add optional firstPartyDomain attribute
-  // To fetch firstPartyIsolation cookies even if FPI is off,
-  // set firstPartyDomain to null.
+  // Firefox only: make sure the firstPartyDomain attribute is part of the
+  // call (set to undefined, i.e. no first party domain) unless the caller
+  // already chose a value for it.
   if (
     isFirefox(state.cache) &&
     !Object.prototype.hasOwnProperty.call(
@@ -806,7 +814,7 @@ export const showNotification = (
   display = true,
 ): void => {
   if (!display) return;
-  const sid = `CAD-notification-${shortid.generate()}`;
+  const sid = `CAD-notification-${crypto.randomUUID()}`;
   browser.notifications.create(sid, {
     iconUrl: browser.runtime.getURL('icons/icon_48.png'),
     message: x.msg,
@@ -845,9 +853,9 @@ export const sleep = (ms: number): Promise<any> => {
  * @param duration number in seconds
  */
 export const throwErrorNotification = (e: Error, duration: number): void => {
-  const nid = `CAD-notification-failed-${shortid.generate()}`;
+  const nid = `CAD-notification-failed-${crypto.randomUUID()}`;
   browser.notifications.create(nid, {
-    iconUrl: browser.runtime.getURL('icons/icon_red_48.png'),
+    iconUrl: browser.runtime.getURL('icons/icon_48_red.png'),
     message: e.message,
     title: browser.i18n.getMessage('errorText'),
     type: 'basic',
@@ -861,14 +869,6 @@ export const throwErrorNotification = (e: Error, duration: number): void => {
  * Trim leading and ending dot of a string
  */
 export const trimDot = (str: string): string => str.replace(/^[.]+|[.]+$/g, '');
-
-/**
- * Opposite of a falsey check for undefined
- */
-export const undefinedIsTrue = (bool: boolean | undefined): boolean => {
-  if (bool === undefined) return true;
-  return bool;
-};
 
 /**
  * Validate a single Expression.

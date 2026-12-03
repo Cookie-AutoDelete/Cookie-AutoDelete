@@ -15,22 +15,6 @@ declare module '*.json';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 declare const global: any;
-declare const browserDetect: () => browserName;
-
-/**
- * This only works if browserDetect function doesn't change its return method/string.
- */
-declare const enum browserName {
-  Firefox = 'Firefox',
-  Chrome = 'Chrome',
-  Safari = 'Safari',
-  Opera = 'Opera',
-  IE = 'IE',
-  Edge = 'Edge',
-  EdgeChromium = 'EdgeChromium',
-  Blink = 'Blink',
-  Unknown = 'UnknownBrowser',
-}
 
 type StoreIdToExpressionList = Readonly<{
   [storeId: string]: ReadonlyArray<Expression>;
@@ -39,7 +23,9 @@ type StoreIdToExpressionList = Readonly<{
 type MapToSettingObject = Readonly<{ [setting: string]: Setting }>;
 
 type CacheMap = Readonly<
-  { [browserDetect: string]: browserName } & { [key: string]: any }
+  { [browserDetect: string]: import('./Enums').browserName } & {
+    [key: string]: any;
+  }
 >;
 
 type GetState = () => State;
@@ -56,65 +42,18 @@ type State = Readonly<{
 type Expression = Readonly<{
   expression: string;
   cleanAllCookies?: boolean;
-  // Deprecated as of 3.5.0, but kept for backwards-compatibility for pre-3.4.0.
-  cleanLocalStorage?: boolean;
-  cleanSiteData?: SiteDataType[];
-  listType: ListType;
+  cleanSiteData?: import('./Enums').SiteDataType[];
+  listType: import('./Enums').ListType;
   storeId: string;
   id?: string;
   cookieNames?: string[];
 }>;
-
-declare const enum SiteDataType {
-  CACHE = 'Cache',
-  INDEXEDDB = 'IndexedDB',
-  LOCALSTORAGE = 'LocalStorage',
-  PLUGINDATA = 'PluginData',
-  SERVICEWORKERS = 'ServiceWorkers',
-}
 
 type Setting = Readonly<{
   id?: string | number;
   name: string;
   value: boolean | number | string;
 }>;
-
-declare const enum SettingID {
-  ACTIVE_MODE = 'activeMode',
-  CLEAN_DELAY = 'delayBeforeClean',
-  CLEAN_DISCARDED = 'discardedCleanup',
-  CLEAN_DOMAIN_CHANGE = 'domainChangeCleanup',
-  CLEAN_EXPIRED = 'cleanExpiredCookies',
-  CLEAN_OPEN_TABS_STARTUP = 'cleanCookiesFromOpenTabsOnStartup',
-  CLEANUP_CACHE = 'cacheCleanup',
-  CLEANUP_INDEXEDDB = 'indexedDBCleanup',
-  CLEANUP_LOCALSTORAGE = 'localStorageCleanup',
-  CLEANUP_LOCALSTORAGE_OLD = 'localstorageCleanup',
-  CLEANUP_PLUGINDATA = 'pluginDataCleanup',
-  CLEANUP_SERVICEWORKERS = 'serviceWorkersCleanup',
-  CONTEXT_MENUS = 'contextMenus',
-  CONTEXTUAL_IDENTITIES = 'contextualIdentities',
-  CONTEXTUAL_IDENTITIES_AUTOREMOVE = 'contextualIdentitiesAutoRemove',
-  DEBUG_MODE = 'debugMode',
-  ENABLE_GREYLIST = 'enableGreyListCleanup',
-  ENABLE_NEW_POPUP = 'enableNewVersionPopup',
-  KEEP_DEFAULT_ICON = 'keepDefaultIcon',
-  NOTIFY_AUTO = 'showNotificationAfterCleanup',
-  NOTIFY_MANUAL = 'manualNotifications',
-  NOTIFY_DURATION = 'notificationOnScreen',
-  NUM_COOKIES_ICON = 'showNumOfCookiesInIcon',
-  OLD_GREY_CLEAN_LOCALSTORAGE = 'greyCleanLocalstorage',
-  OLD_WHITE_CLEAN_LOCALSTORAGE = 'whiteCleanLocalstorage',
-  SITEDATA_EMPTY_ON_ENABLE = 'siteDataEmptyOnEnable',
-  SIZE_POPUP = 'sizePopup',
-  SIZE_SETTING = 'sizeSetting',
-  STAT_LOGGING = 'statLogging',
-}
-
-declare const enum ListType {
-  WHITE = 'WHITE',
-  GREY = 'GREY',
-}
 
 interface ReleaseNote {
   readonly version: string;
@@ -132,10 +71,5 @@ type CADLogItem = Readonly<{
   msg?: string;
   x?: any;
 }>;
-
-declare const enum EventListenerAction {
-  ADD = 'ADD',
-  REMOVE = 'REMOVE',
-}
 
 type JestSpyObject = { [s: string]: jest.SpyInstance };

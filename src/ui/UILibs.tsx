@@ -11,6 +11,22 @@
  * SOFTWARE.
  */
 
+import { SiteDataType } from '../typings/Enums';
+
+/**
+ * Returns a new list of site data types with the type added or removed.
+ * The list comes from the store, so it must never be changed in place.
+ */
+export const toggleSiteData = (
+  current: readonly SiteDataType[] | undefined,
+  key: SiteDataType,
+  canClean: boolean,
+): SiteDataType[] => {
+  const list = current ?? [];
+  if (!canClean) return list.filter((s) => s !== key);
+  return list.includes(key) ? [...list] : [...list, key];
+};
+
 /**
  *  Dynamically generate timestamp as a string
  */

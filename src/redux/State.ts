@@ -11,6 +11,8 @@
  * SOFTWARE.
  */
 
+import { SettingID } from '../typings/Enums';
+
 // tslint:disable:object-literal-sort-keys
 
 export const initialState: State = {
@@ -70,22 +72,12 @@ export const initialState: State = {
       name: SettingID.ENABLE_NEW_POPUP,
       value: false,
     },
-    [SettingID.OLD_GREY_CLEAN_LOCALSTORAGE]: {
-      id: 'DEPRECATED - use default expressions',
-      name: SettingID.OLD_GREY_CLEAN_LOCALSTORAGE,
-      value: false,
-    },
     [SettingID.CLEANUP_INDEXEDDB]: {
       name: SettingID.CLEANUP_INDEXEDDB,
       value: false,
     },
     [SettingID.KEEP_DEFAULT_ICON]: {
       name: SettingID.KEEP_DEFAULT_ICON,
-      value: false,
-    },
-    [SettingID.CLEANUP_LOCALSTORAGE_OLD]: {
-      id: 'DEPRECATED - use localStorageCleanup',
-      name: SettingID.CLEANUP_LOCALSTORAGE_OLD,
       value: false,
     },
     [SettingID.CLEANUP_LOCALSTORAGE]: {
@@ -131,11 +123,6 @@ export const initialState: State = {
     [SettingID.STAT_LOGGING]: {
       name: SettingID.STAT_LOGGING,
       value: true,
-    },
-    [SettingID.OLD_WHITE_CLEAN_LOCALSTORAGE]: {
-      id: 'DEPRECATED - use default expressions',
-      name: SettingID.OLD_WHITE_CLEAN_LOCALSTORAGE,
-      value: false,
     },
   },
   activityLog: [],

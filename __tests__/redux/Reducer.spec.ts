@@ -22,6 +22,12 @@ import {
 } from '../../src/redux/Reducers';
 import { ReduxConstants } from '../../src/typings/ReduxConstants';
 import { initialState } from '../../src/redux/State';
+import {
+  ListType,
+  SettingID,
+  SiteDataType,
+  browserName,
+} from '../../src/typings/Enums';
 
 const mockExpression: Expression = {
   expression: '',

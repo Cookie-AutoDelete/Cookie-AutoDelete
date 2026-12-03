@@ -2,50 +2,50 @@
 // Font Awesome Import start
 import { library } from '@fortawesome/fontawesome-svg-core';
 // Import fonts like this to avoid tree shaking
-import { faCheckSquare } from '@fortawesome/free-regular-svg-icons/faCheckSquare';
-import { faQuestionCircle } from '@fortawesome/free-regular-svg-icons/faQuestionCircle';
+import { faCircleQuestion } from '@fortawesome/free-regular-svg-icons/faCircleQuestion';
 import { faSquare } from '@fortawesome/free-regular-svg-icons/faSquare';
+import { faSquareCheck } from '@fortawesome/free-regular-svg-icons/faSquareCheck';
+import { faArrowRightArrowLeft } from '@fortawesome/free-solid-svg-icons/faArrowRightArrowLeft';
 import { faBan } from '@fortawesome/free-solid-svg-icons/faBan';
 import { faBars } from '@fortawesome/free-solid-svg-icons/faBars';
 import { faBell } from '@fortawesome/free-solid-svg-icons/faBell';
 import { faBellSlash } from '@fortawesome/free-solid-svg-icons/faBellSlash';
-import { faCog } from '@fortawesome/free-solid-svg-icons/faCog';
 import { faCopy } from '@fortawesome/free-solid-svg-icons/faCopy';
 import { faDownload } from '@fortawesome/free-solid-svg-icons/faDownload';
 import { faEraser } from '@fortawesome/free-solid-svg-icons/faEraser';
-import { faExchangeAlt } from '@fortawesome/free-solid-svg-icons/faExchangeAlt';
-import { faListAlt } from '@fortawesome/free-solid-svg-icons/faListAlt';
+import { faFloppyDisk } from '@fortawesome/free-solid-svg-icons/faFloppyDisk';
+import { faGear } from '@fortawesome/free-solid-svg-icons/faGear';
 import { faPen } from '@fortawesome/free-solid-svg-icons/faPen';
 import { faPlus } from '@fortawesome/free-solid-svg-icons/faPlus';
 import { faPowerOff } from '@fortawesome/free-solid-svg-icons/faPowerOff';
-import { faSave } from '@fortawesome/free-solid-svg-icons/faSave';
+import { faRectangleList } from '@fortawesome/free-solid-svg-icons/faRectangleList';
+import { faRotateLeft } from '@fortawesome/free-solid-svg-icons/faRotateLeft';
 import { faSkullCrossbones } from '@fortawesome/free-solid-svg-icons/faSkullCrossbones';
 import { faTrash } from '@fortawesome/free-solid-svg-icons/faTrash';
-import { faUndo } from '@fortawesome/free-solid-svg-icons/faUndo';
 import { faUpload } from '@fortawesome/free-solid-svg-icons/faUpload';
 
 export default (): void => {
   library.add(
-    faCheckSquare,
-    faQuestionCircle,
+    faSquareCheck,
+    faCircleQuestion,
     faSquare,
     faBan,
     faBars,
     faBell,
     faBellSlash,
-    faCog,
+    faGear,
     faCopy,
     faDownload,
     faEraser,
-    faExchangeAlt,
-    faListAlt,
+    faArrowRightArrowLeft,
+    faRectangleList,
     faPen,
     faPlus,
     faPowerOff,
-    faSave,
+    faFloppyDisk,
     faSkullCrossbones,
     faTrash,
-    faUndo,
+    faRotateLeft,
     faUpload,
   );
 };

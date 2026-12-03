@@ -21,26 +21,15 @@ import ContextualIdentitiesEvents from '../../src/services/ContextualIdentitiesE
 import SettingService from '../../src/services/SettingService';
 import StoreUser from '../../src/services/StoreUser';
 import { ReduxAction } from '../../src/typings/ReduxConstants';
-import { resetSettings, updateSetting } from '../../src/redux/Actions';
-import ContextMenuEvents from '../../src/services/ContextMenuEvents';
+import {
+  clearExpressionsUI,
+  resetSettings,
+  updateSetting,
+} from '../../src/redux/Actions';
+import { SettingID } from '../../src/typings/Enums';
 
-const spyBrowserActions: JestSpyObject = global.generateSpies(
-  BrowserActionService,
-);
-
-jest.requireActual('../../src/services/ContextMenuEvents');
-class TestContextMenus extends ContextMenuEvents {
-  public static isInit(): boolean {
-    return ContextMenuEvents.isInitialized;
-  }
-}
-
-jest.requireActual('../../src/services/ContextualIdentitiesEvents');
-class TestContextualIdentities extends ContextualIdentitiesEvents {
-  public static isInit(): boolean {
-    return ContextualIdentitiesEvents.isInitialized;
-  }
-}
+const spyBrowserActions: JestSpyObject =
+  global.generateSpies(BrowserActionService);
 
 jest.requireActual('../../src/services/StoreUser');
 const store: Store<State, ReduxAction> = createStore(initialState);
@@ -52,6 +41,10 @@ class TestStore extends StoreUser {
     value: string | boolean | number,
   ) {
     StoreUser.store.dispatch(updateSetting({ name, value }));
+  }
+
+  public static changeLists(lists: StoreIdToExpressionList) {
+    StoreUser.store.dispatch(clearExpressionsUI(lists));
   }
 
   public static resetSetting() {
@@ -85,7 +78,6 @@ const defaultTab: browser.tabs.Tab = {
   isInReaderMode: false,
   lastAccessed: 12345678,
   pinned: false,
-  selected: true,
   url: 'https://domain.com',
   windowId: 1,
 };
@@ -132,24 +124,31 @@ describe('SettingService', () => {
       await SettingService.onSettingsChange();
       expect(TestSettingService.getIsInitialized()).toEqual(true);
     });
+    it('should do nothing if the settings did not change', async () => {
+      await SettingService.onSettingsChange();
+      global.browser.action.setIcon.mockClear();
+      spyBrowserActions.checkIfProtected.mockClear();
+      await SettingService.onSettingsChange();
+      expect(spyBrowserActions.checkIfProtected).not.toHaveBeenCalled();
+    });
+    it('should still refresh the icon when only the lists changed', async () => {
+      await SettingService.onSettingsChange();
+      spyBrowserActions.checkIfProtected.mockClear();
+      TestStore.changeLists({ default: [] } as StoreIdToExpressionList);
+      await SettingService.onSettingsChange();
+      expect(spyBrowserActions.checkIfProtected).toHaveBeenCalledTimes(1);
+    });
     it('should initialize ContextualIdentities if recently enabled', async () => {
-      expect(TestContextualIdentities.isInit()).toEqual(false);
+      const spy = jest.spyOn(ContextualIdentitiesEvents, 'init');
       TestStore.changeSetting(SettingID.CONTEXTUAL_IDENTITIES, true);
       await SettingService.onSettingsChange();
-      expect(TestContextualIdentities.isInit()).toEqual(true);
+      expect(spy).toHaveBeenCalledTimes(1);
     });
     it('should de-init ContextualIdentities if recently disabled', async () => {
-      expect(TestContextualIdentities.isInit()).toEqual(true);
+      const spy = jest.spyOn(ContextualIdentitiesEvents, 'deInit');
       TestStore.changeSetting(SettingID.CONTEXTUAL_IDENTITIES, false);
       await SettingService.onSettingsChange();
-      expect(TestContextualIdentities.isInit()).toEqual(false);
-    });
-    it('should not clean localstorage if migrating from old setting', async () => {
-      TestStore.changeSetting(SettingID.CLEANUP_LOCALSTORAGE_OLD, true);
-      await SettingService.onSettingsChange();
-      TestStore.changeSetting(SettingID.CLEANUP_LOCALSTORAGE, true);
-      await SettingService.onSettingsChange();
-      expect(global.browser.browsingData.remove).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalledTimes(1);
     });
     it('should clean that site data if it was recently enabled', async () => {
       TestStore.changeSetting(SettingID.CLEANUP_CACHE, true);
@@ -168,21 +167,26 @@ describe('SettingService', () => {
       await SettingService.onSettingsChange();
       expect(spyBrowserActions.setGlobalIcon).toHaveBeenCalledWith(true);
     });
-    it('should make global icon greyscale and clear alarms if active mode was recently disabled', async () => {
+    it('should make global icon greyscale and cancel the pending cleanup if active mode was recently disabled', async () => {
       TestStore.changeSetting(SettingID.ACTIVE_MODE, false);
       await SettingService.onSettingsChange();
       expect(global.browser.alarms.clear).toHaveBeenCalledTimes(1);
+      expect(global.browser.storage.session.remove).toHaveBeenCalledWith(
+        'pendingCleanupAt',
+      );
       expect(spyBrowserActions.setGlobalIcon).toHaveBeenCalledWith(false);
     });
     it('should clear contextMenus if recently disabled', async () => {
       TestStore.changeSetting(SettingID.CONTEXT_MENUS, false);
       await SettingService.onSettingsChange();
-      expect(TestContextMenus.isInit()).toEqual(false);
+      expect(global.browser.contextMenus.removeAll).toHaveBeenCalledTimes(1);
+      expect(global.browser.contextMenus.create).not.toHaveBeenCalled();
     });
     it('should init contextMenu items if recently enabled', async () => {
       TestStore.changeSetting(SettingID.CONTEXT_MENUS, true);
       await SettingService.onSettingsChange();
-      expect(TestContextMenus.isInit()).toEqual(true);
+      expect(global.browser.contextMenus.removeAll).toHaveBeenCalledTimes(1);
+      expect(global.browser.contextMenus.create).toHaveBeenCalled();
     });
   });
 });

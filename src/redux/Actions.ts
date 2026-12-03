@@ -43,6 +43,7 @@ import {
   UPDATE_SETTING,
 } from '../typings/ReduxConstants';
 import { initialState } from './State';
+import { ListType, SettingID } from '../typings/Enums';
 
 export const addExpressionUI = (payload: Expression): ADD_EXPRESSION => ({
   payload,
@@ -71,127 +72,82 @@ export const removeListUI = (
   type: ReduxConstants.REMOVE_LIST,
 });
 
-export const addExpression = (payload: Expression) => (
-  dispatch: Dispatch<ReduxAction>,
-  getState: GetState,
-): void => {
-  // Sanitize the payload's storeId
-  const storeId = getStoreId(getState(), payload.storeId);
-  const defaultOptions = getContainerExpressionDefault(
-    getState(),
-    storeId,
-    payload.listType as ListType,
-  );
-
-  dispatch({
-    payload: {
-      ...payload,
-      cleanAllCookies: payload.cleanAllCookies !== undefined
-        ? payload.cleanAllCookies
-        : defaultOptions.cleanAllCookies,
-      cleanSiteData: payload.cleanSiteData
-        ? payload.cleanSiteData
-        : defaultOptions.cleanSiteData || [],
+export const addExpression =
+  (payload: Expression) =>
+  (dispatch: Dispatch<ReduxAction>, getState: GetState): void => {
+    // Sanitize the payload's storeId
+    const storeId = getStoreId(getState(), payload.storeId);
+    const defaultOptions = getContainerExpressionDefault(
+      getState(),
       storeId,
-    },
-    type: ReduxConstants.ADD_EXPRESSION,
-  });
-  checkIfProtected(getState());
-};
+      payload.listType as ListType,
+    );
 
-export const clearExpressions = (payload: StoreIdToExpressionList) => (
-  dispatch: Dispatch<ReduxAction>,
-  getState: GetState,
-): void => {
-  dispatch({
-    payload,
-    type: ReduxConstants.CLEAR_EXPRESSIONS,
-  });
-  checkIfProtected(getState());
-};
+    dispatch({
+      payload: {
+        ...payload,
+        cleanAllCookies:
+          payload.cleanAllCookies !== undefined
+            ? payload.cleanAllCookies
+            : defaultOptions.cleanAllCookies,
+        cleanSiteData: payload.cleanSiteData
+          ? payload.cleanSiteData
+          : defaultOptions.cleanSiteData || [],
+        storeId,
+      },
+      type: ReduxConstants.ADD_EXPRESSION,
+    });
+    checkIfProtected(getState());
+  };
 
-export const removeExpression = (payload: Expression) => (
-  dispatch: Dispatch<ReduxAction>,
-  getState: GetState,
-): void => {
-  dispatch({
-    payload: {
-      ...payload,
-      // Sanitize the payload's storeId
-      storeId: getStoreId(getState(), payload.storeId),
-    },
-    type: ReduxConstants.REMOVE_EXPRESSION,
-  });
-  checkIfProtected(getState());
-};
+export const clearExpressions =
+  (payload: StoreIdToExpressionList) =>
+  (dispatch: Dispatch<ReduxAction>, getState: GetState): void => {
+    dispatch({
+      payload,
+      type: ReduxConstants.CLEAR_EXPRESSIONS,
+    });
+    checkIfProtected(getState());
+  };
 
-export const updateExpression = (payload: Expression) => (
-  dispatch: Dispatch<ReduxAction>,
-  getState: GetState,
-): void => {
-  // Sanitize the payload's storeId
-  const sanitizedStoreId = getStoreId(getState(), payload.storeId);
-  dispatch({
-    payload: {
-      ...payload,
-      storeId: sanitizedStoreId,
-    },
-    type: ReduxConstants.UPDATE_EXPRESSION,
-  });
-  // Migration Downgrades between 3.5.0 and 3.4.0
-  // Uncheck 'Keep LocalStorage' on New ... Expressions
-  if (
-    payload.expression === `_Default:${payload.listType}` &&
-    sanitizedStoreId === 'default' &&
-    payload.cleanSiteData
-  ) {
-    if (payload.cleanSiteData.includes(SiteDataType.LOCALSTORAGE)) {
-      if (
-        !getSetting(
-          getState(),
-          `${payload.listType.toLowerCase()}CleanLocalstorage` as SettingID,
-        )
-      ) {
-        // Enable Deprecated Option
-        dispatch({
-          payload: {
-            name: `${payload.listType.toLowerCase()}CleanLocalstorage`,
-            value: true,
-          },
-          type: ReduxConstants.UPDATE_SETTING,
-        });
-      }
-    } else {
-      if (
-        getSetting(
-          getState(),
-          `${payload.listType.toLowerCase()}CleanLocalstorage` as SettingID,
-        )
-      ) {
-        // Disable Deprecated Option
-        dispatch({
-          payload: {
-            name: `${payload.listType.toLowerCase()}CleanLocalstorage`,
-            value: false,
-          },
-          type: ReduxConstants.UPDATE_SETTING,
-        });
-      }
-    }
-  }
-  checkIfProtected(getState());
-};
+export const removeExpression =
+  (payload: Expression) =>
+  (dispatch: Dispatch<ReduxAction>, getState: GetState): void => {
+    dispatch({
+      payload: {
+        ...payload,
+        // Sanitize the payload's storeId
+        storeId: getStoreId(getState(), payload.storeId),
+      },
+      type: ReduxConstants.REMOVE_EXPRESSION,
+    });
+    checkIfProtected(getState());
+  };
 
-export const removeList = (payload: keyof StoreIdToExpressionList) => (
-  dispatch: Dispatch<ReduxAction>,
-  getState: GetState,
-): void => {
-  dispatch({
-    payload,
-    type: ReduxConstants.REMOVE_LIST,
-  });
-  checkIfProtected(getState());
-};
+export const updateExpression =
+  (payload: Expression) =>
+  (dispatch: Dispatch<ReduxAction>, getState: GetState): void => {
+    // Sanitize the payload's storeId
+    const sanitizedStoreId = getStoreId(getState(), payload.storeId);
+    dispatch({
+      payload: {
+        ...payload,
+        storeId: sanitizedStoreId,
+      },
+      type: ReduxConstants.UPDATE_EXPRESSION,
+    });
+    checkIfProtected(getState());
+  };
+
+export const removeList =
+  (payload: keyof StoreIdToExpressionList) =>
+  (dispatch: Dispatch<ReduxAction>, getState: GetState): void => {
+    dispatch({
+      payload,
+      type: ReduxConstants.REMOVE_LIST,
+    });
+    checkIfProtected(getState());
+  };
 
 export const addActivity = (payload: ActivityLog): ADD_ACTIVITY_LOG => ({
   payload,
@@ -232,12 +188,9 @@ export const resetAll = (): RESET_ALL => ({
 });
 
 // Validates the setting object and adds missing settings if it doesn't already exist in the initialState
-export const validateSettings: ActionCreator<ThunkAction<
-  void,
-  State,
-  null,
-  ReduxAction
->> = () => (dispatch, getState) => {
+export const validateSettings: ActionCreator<
+  ThunkAction<void, State, null, ReduxAction>
+> = () => (dispatch, getState) => {
   const { cache, settings } = getState();
   const initialSettings = initialState.settings;
   const settingKeys = Object.keys(settings);
@@ -290,14 +243,13 @@ export const validateSettings: ActionCreator<ThunkAction<
   // Disable unusable setting in Firefox Android
   if (isFirefoxAndroid(cache)) {
     disableSettingIfTrue(settings[SettingID.NUM_COOKIES_ICON]);
-    disableSettingIfTrue(settings[SettingID.CLEANUP_LOCALSTORAGE_OLD]);
     disableSettingIfTrue(settings[SettingID.CLEANUP_LOCALSTORAGE]);
     disableSettingIfTrue(settings[SettingID.CONTEXTUAL_IDENTITIES]);
     disableSettingIfTrue(settings[SettingID.CONTEXT_MENUS]);
   }
 
   // Minimum 1 second autoclean delay.
-  if (settings[SettingID.CLEAN_DELAY].value < 1) {
+  if ((settings[SettingID.CLEAN_DELAY].value as number) < 1) {
     dispatch({
       payload: {
         name: SettingID.CLEAN_DELAY,
@@ -307,7 +259,7 @@ export const validateSettings: ActionCreator<ThunkAction<
     });
   }
   // Maximum 2147483 seconds due to signed 32-bit Integer (ms x 1000)
-  if (settings[SettingID.CLEAN_DELAY].value > 2147483) {
+  if ((settings[SettingID.CLEAN_DELAY].value as number) > 2147483) {
     dispatch({
       payload: {
         name: SettingID.CLEAN_DELAY,
@@ -334,75 +286,74 @@ export const cookieCleanupUI = (
 });
 
 // Cookie Cleanup operation that is to be called from the React UI
-export const cookieCleanup: ActionCreator<ThunkAction<
-  void,
-  State,
-  null,
-  ReduxAction
->> = (
-  options: CleanupProperties = { greyCleanup: false, ignoreOpenTabs: false },
-) => async (dispatch, getState) => {
-  const cleanupDoneObject = await cleanCookiesOperation(getState(), options);
-  if (!cleanupDoneObject) return;
-  const { setOfDeletedDomainCookies, cachedResults } = cleanupDoneObject;
-  const {
-    browsingDataCleanup,
-    recentlyCleaned,
-    siteDataCleaned,
-  } = cachedResults as ActivityLog;
+export const cookieCleanup: ActionCreator<
+  ThunkAction<void, State, null, ReduxAction>
+> =
+  (
+    options: CleanupProperties = { greyCleanup: false, ignoreOpenTabs: false },
+  ) =>
+  async (dispatch, getState) => {
+    const cleanupDoneObject = await cleanCookiesOperation(getState(), options);
+    if (!cleanupDoneObject) return;
+    const { setOfDeletedDomainCookies, cachedResults } = cleanupDoneObject;
+    const { browsingDataCleanup, recentlyCleaned, siteDataCleaned } =
+      cachedResults as ActivityLog;
 
-  // Increment the count
-  if (recentlyCleaned !== 0 && getSetting(getState(), SettingID.STAT_LOGGING)) {
-    dispatch(incrementCookieDeletedCounter(recentlyCleaned));
-  }
+    // Increment the count
+    if (
+      recentlyCleaned !== 0 &&
+      getSetting(getState(), SettingID.STAT_LOGGING)
+    ) {
+      dispatch(incrementCookieDeletedCounter(recentlyCleaned));
+    }
 
-  if (
-    (recentlyCleaned !== 0 || siteDataCleaned) &&
-    getSetting(getState(), SettingID.STAT_LOGGING)
-  ) {
-    dispatch(addActivity(cachedResults));
-  }
+    if (
+      (recentlyCleaned !== 0 || siteDataCleaned) &&
+      getSetting(getState(), SettingID.STAT_LOGGING)
+    ) {
+      dispatch(addActivity(cachedResults));
+    }
 
-  // Show notifications after cleanup
-  if (getSetting(getState(), SettingID.NOTIFY_AUTO)) {
-    const domainsAll = new Set<string>();
-    Object.values((cachedResults as ActivityLog).storeIds).forEach((v) => {
-      v.forEach((d) => domainsAll.add(d.cookie.hostname));
-    });
-    const bDomains = new Set<string>();
-    // Count for Summary Notification
-    if (browsingDataCleanup) {
-      for (const domains of Object.values(browsingDataCleanup)) {
-        if (!domains || domains.length === 0) continue;
-        domains.forEach((d) => bDomains.add(d));
+    // Show notifications after cleanup
+    if (getSetting(getState(), SettingID.NOTIFY_AUTO)) {
+      const domainsAll = new Set<string>();
+      Object.values((cachedResults as ActivityLog).storeIds).forEach((v) => {
+        v.forEach((d) => domainsAll.add(d.cookie.hostname));
+      });
+      const bDomains = new Set<string>();
+      // Count for Summary Notification
+      if (browsingDataCleanup) {
+        for (const domains of Object.values(browsingDataCleanup)) {
+          if (!domains || domains.length === 0) continue;
+          domains.forEach((d) => bDomains.add(d));
+        }
+        bDomains.forEach((d) => domainsAll.add(d));
       }
-      bDomains.forEach((d) => domainsAll.add(d));
-    }
 
-    if (setOfDeletedDomainCookies.length > 0) {
-      // Cookie Notification
-      const notifyMessage = browser.i18n.getMessage('notificationContent', [
-        recentlyCleaned.toString(),
-        domainsAll.size.toString(),
-        (setOfDeletedDomainCookies as string[]).slice(0, 5).join(', '),
-      ]);
-      showNotification({
-        duration: getSetting(getState(), SettingID.NOTIFY_DURATION) as number,
-        msg: `${notifyMessage} ...`,
-        title: browser.i18n.getMessage('notificationTitle'),
-      });
-      await sleep(750);
+      if (setOfDeletedDomainCookies.length > 0) {
+        // Cookie Notification
+        const notifyMessage = browser.i18n.getMessage('notificationContent', [
+          recentlyCleaned.toString(),
+          domainsAll.size.toString(),
+          (setOfDeletedDomainCookies as string[]).slice(0, 5).join(', '),
+        ]);
+        showNotification({
+          duration: getSetting(getState(), SettingID.NOTIFY_DURATION) as number,
+          msg: `${notifyMessage} ...`,
+          title: browser.i18n.getMessage('notificationTitle'),
+        });
+        await sleep(750);
+      }
+      // Here we just show a generic 'Site Data' cleaned instead of the specifics, with all domains.
+      if (siteDataCleaned && browsingDataCleanup && bDomains.size > 0) {
+        await showNotification({
+          duration: getSetting(getState(), SettingID.NOTIFY_DURATION) as number,
+          msg: browser.i18n.getMessage('activityLogSiteDataDomainsText', [
+            browser.i18n.getMessage('siteDataText'),
+            Array.from(bDomains).join(', '),
+          ]),
+          title: browser.i18n.getMessage('notificationTitleSiteData'),
+        });
+      }
     }
-    // Here we just show a generic 'Site Data' cleaned instead of the specifics, with all domains.
-    if (siteDataCleaned && browsingDataCleanup && bDomains.size > 0) {
-      await showNotification({
-        duration: getSetting(getState(), SettingID.NOTIFY_DURATION) as number,
-        msg: browser.i18n.getMessage('activityLogSiteDataDomainsText', [
-          browser.i18n.getMessage('siteDataText'),
-          Array.from(bDomains).join(', '),
-        ]),
-        title: browser.i18n.getMessage('notificationTitleSiteData'),
-      });
-    }
-  }
-};
+  };

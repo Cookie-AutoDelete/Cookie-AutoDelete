@@ -1,0 +1,18 @@
+@import 'bootstrap/dist/css/bootstrap.css';
+
+/*
+ * Bootstrap 5 stretches every direct child of a .row to the full width. The rows
+ * in this UI hold plain flex items (as they did with Bootstrap 4), so only real
+ * grid columns (class col, col-3, col-md-auto, ...) keep that behavior.
+ */
+:root {
+  --bs-gutter-x: 30px;
+}
+.row > :not([class*='col']) {
+  flex-shrink: 1;
+  margin-top: 0;
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+  width: auto;
+}

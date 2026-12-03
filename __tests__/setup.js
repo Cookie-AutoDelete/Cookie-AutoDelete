@@ -24,28 +24,25 @@
  */
 'use strict';
 
-// event listeners
-const eventListeners = {
+// event listeners (a fresh set of mocks per event)
+const createEventListeners = () => ({
   addListener: jest.fn(),
   clearListeners: jest.fn(),
   hasListener: jest.fn(),
   removeListener: jest.fn(),
-};
+});
 
 // storage functions
-const storageArea = {
+const createStorageArea = () => ({
   storage: {},
   get: jest.fn(),
   set: jest.fn(),
   remove: jest.fn(),
   clear: jest.fn(),
-};
+});
 
 const apis = {
-  alarms: {
-    fn: ['clear', 'clearAll', 'create', 'get', 'getAll'],
-  },
-  browserAction: {
+  action: {
     fn: [
       'getBadgeText',
       'getTitle',
@@ -56,6 +53,10 @@ const apis = {
       'setTitle',
     ],
     events: ['onClicked'],
+  },
+  alarms: {
+    fn: ['clear', 'clearAll', 'create', 'get', 'getAll'],
+    events: ['onAlarm'],
   },
   browsingData: {
     fn: [
@@ -87,25 +88,12 @@ const apis = {
     fn: ['clear', 'create', 'getAll', 'update'],
     events: ['onClicked', 'onClosed'],
   },
-  pageAction: {
-    fn: [
-      'getPopup',
-      'getTitle',
-      'hide',
-      'setIcon',
-      'setPopup',
-      'setTitle',
-      'show',
-    ],
-    events: ['onClicked'],
-  },
   permissions: {
     fn: ['contains', 'getAll', 'remove', 'request'],
   },
   runtime: {
     fn: [
       'connect',
-      'getBackgroundPage',
       'getBrowserInfo',
       'getManifest',
       'getPlatformInfo',
@@ -120,7 +108,6 @@ const apis = {
     fn: [
       'connect',
       'create',
-      'executeScript',
       'get',
       'getCurrent',
       'query',
@@ -130,13 +117,8 @@ const apis = {
     ],
     events: ['onDetached', 'onRemoved', 'onSelectionChanged', 'onUpdated'],
   },
-  webRequest: {
-    events: [
-      'onCompleted',
-      'onErrorOccurred',
-      'onHeadersReceived',
-      'onResponseStarted',
-    ],
+  scripting: {
+    fn: ['executeScript'],
   },
 };
 
@@ -151,10 +133,11 @@ const browser = {
     },
   },
   storage: {
-    local: storageArea,
-    managed: storageArea,
-    onChanged: eventListeners,
-    sync: storageArea,
+    local: createStorageArea(),
+    managed: createStorageArea(),
+    onChanged: createEventListeners(),
+    session: createStorageArea(),
+    sync: createStorageArea(),
   },
 };
 
@@ -167,7 +150,7 @@ Object.keys(apis).forEach((api) => {
     if (a === 'events') {
       apis[api][a].forEach((ev) => {
         // e.g. browser.cookies.onChanged = eventListeners;
-        browser[api][ev] = eventListeners;
+        browser[api][ev] = createEventListeners();
       });
     } else if (a === 'fn') {
       apis[api][a].forEach((fn) => {
@@ -182,16 +165,6 @@ Object.keys(apis).forEach((api) => {
 
 global.browser = browser;
 global.chrome = browser;
-
-/**
- * Simple browerDetect function for testing purposes.
- * Should only be called if cache's browserDetect was undefined
- * @returns {string} 'UnknownBrowser'
- */
-function browserDetect() {
-  return 'UnknownBrowser';
-}
-global.browserDetect = browserDetect;
 
 /**
  * This hides the test console debug logs from jest results.

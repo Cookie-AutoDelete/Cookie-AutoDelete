@@ -10,11 +10,14 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { SettingID } from '../../typings/Enums';
+
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import ErrorBoundary from '../common_components/ErrorBoundary';
 import About from './components/About';
 import ActivityLog from './components/ActivityLog';
+import HostPermissionBanner from '../common_components/HostPermissionBanner';
 import Expressions from './components/Expressions';
 import Settings from './components/Settings';
 import SideBar from './components/SideBar';
@@ -37,12 +40,11 @@ class App extends Component<OwnProps> {
       (this.props.sizeSetting as number) || 16
     }px`;
     const tab = await browser.tabs.getCurrent();
+    if (!tab) return;
     const tabURL = new URL(tab.url || '');
     this.setState({
       activeTab:
-        tabURL.hash !== '' || undefined
-          ? tabURL.hash.slice(1)
-          : 'tabWelcome',
+        tabURL.hash !== '' || undefined ? tabURL.hash.slice(1) : 'tabWelcome',
       settingsURL: tab.url,
       tabId: tab.id,
     });
@@ -70,6 +72,7 @@ class App extends Component<OwnProps> {
         />
         <ErrorBoundary>
           <div className="container">
+            <HostPermissionBanner />
             {activeTab === 'tabWelcome' ? <Welcome /> : ''}
             {activeTab === 'tabSettings' ? <Settings /> : ''}
             {activeTab === 'tabExpressionList' ? <Expressions /> : ''}

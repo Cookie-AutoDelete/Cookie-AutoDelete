@@ -12,11 +12,13 @@
  */
 /* istanbul ignore file: Redux stuff.*/
 
-import { applyMiddleware, createStore } from 'redux';
-// tslint:disable-next-line:import-name
-import thunk from 'redux-thunk';
-import { createBackgroundStore } from 'redux-webext';
-import { ReduxConstants } from '../typings/ReduxConstants';
+import {
+  applyMiddleware,
+  legacy_createStore as createStore,
+  type Store,
+} from 'redux';
+import { thunk } from 'redux-thunk';
+import { type ReduxAction, ReduxConstants } from '../typings/ReduxConstants';
 import {
   addExpression,
   clearActivities,
@@ -33,17 +35,9 @@ import {
 } from './Actions';
 import reducer from './Reducers';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const consoleMessages = (store: any) => (next: any) => (action: any) => {
-  // console.log(
-  //   `dispatching action => ${action.type}
-  // payload => ${JSON.stringify(action.payload)}`,
-  // );
-
-  return next(action);
-};
-
-const actions: { [key in ReduxConstants]?: any } = {
+// Actions the popup and settings pages may dispatch (see StoreBridge.ts).
+// A new action that the UI dispatches must be added here.
+export const actions: { [key in ReduxConstants]?: any } = {
   ADD_EXPRESSION: addExpression,
   CLEAR_ACTIVITY_LOG: clearActivities,
   CLEAR_EXPRESSIONS: clearExpressions,
@@ -58,9 +52,8 @@ const actions: { [key in ReduxConstants]?: any } = {
   UPDATE_SETTING: updateSetting,
 };
 
-export default (state = {}): any => {
-  return createBackgroundStore({
-    actions,
-    store: createStore(reducer, state, applyMiddleware(thunk, consoleMessages)),
-  });
-};
+export default (state = {}): Store<State, ReduxAction> =>
+  createStore(reducer, state, applyMiddleware(thunk)) as unknown as Store<
+    State,
+    ReduxAction
+  >;

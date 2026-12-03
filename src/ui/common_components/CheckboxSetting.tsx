@@ -22,7 +22,7 @@ interface OwnProps {
 const styles = {
   checkbox: {
     marginRight: '5px',
-  } as React.CSSProperties,
+  },
 };
 
 const CheckboxSetting: React.FunctionComponent<OwnProps> = ({
@@ -48,7 +48,7 @@ const CheckboxSetting: React.FunctionComponent<OwnProps> = ({
           id={name}
           style={styles.checkbox}
           size={'lg'}
-          icon={['far', value ? 'check-square' : 'square']}
+          icon={['far', value ? 'square-check' : 'square']}
           role="checkbox"
           aria-checked={value as boolean}
         />

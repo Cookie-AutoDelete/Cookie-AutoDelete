@@ -29,7 +29,7 @@ const SettingsTooltip: React.FunctionComponent<OwnProps> = ({ hrefURL }) => {
       rel="help noreferrer noopener"
       className="tooltipCustom"
     >
-      <FontAwesomeIcon size={'lg'} icon={['far', 'question-circle']} />
+      <FontAwesomeIcon size={'lg'} icon={['far', 'circle-question']} />
     </a>
   );
 };

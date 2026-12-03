@@ -12,9 +12,9 @@
  */
 
 import { combineReducers } from 'redux';
-import shortid from 'shortid';
 import { ReduxAction, ReduxConstants } from '../typings/ReduxConstants';
 import { initialState } from './State';
+import { ListType } from '../typings/Enums';
 
 // Tests if the expression already exists in the list
 const hasExpression = (
@@ -32,7 +32,7 @@ const newExpressionObject = (
   cleanSiteData: !action.payload.cleanSiteData
     ? []
     : action.payload.cleanSiteData,
-  id: shortid.generate(),
+  id: crypto.randomUUID(),
   listType: !action.payload.listType ? ListType.WHITE : action.payload.listType,
 });
 
@@ -238,7 +238,7 @@ export const cache = (
   }
 };
 
-export default combineReducers<State, ReduxAction>({
+export default combineReducers({
   activityLog,
   cache,
   cookieDeletedCounterSession,

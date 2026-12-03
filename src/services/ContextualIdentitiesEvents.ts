@@ -14,67 +14,33 @@
 import StoreUser from './StoreUser';
 import { removeListUI } from '../redux/Actions';
 import contextualIdentitiesChangeInfo = browser.contextualIdentities.contextualIdentitiesChangeInfo;
-import { cadLog, eventListenerActions, getSetting } from './Libs';
+import { cadLog, getSetting } from './Libs';
 import { ReduxConstants } from '../typings/ReduxConstants';
+import { SettingID } from '../typings/Enums';
 
 export default class ContextualIdentitiesEvents extends StoreUser {
+  /**
+   * Populates the cache with the mapped Container ID to Name.
+   * The container listeners are registered at start-up (background.ts) and
+   * check the setting themselves, so there is nothing to add/remove here.
+   */
   public static async init(): Promise<void> {
     if (
       !browser.contextualIdentities ||
-      (!getSetting(
+      !(getSetting(
         StoreUser.store.getState(),
         SettingID.CONTEXTUAL_IDENTITIES,
-      ) as boolean) ||
-      ContextualIdentitiesEvents.isInitialized
+      ) as boolean)
     )
       return;
-    ContextualIdentitiesEvents.isInitialized = true;
-    // Populate cache with mapped Container ID to Name
     await ContextualIdentitiesEvents.cacheCookieStoreIdNames();
-    eventListenerActions(
-      browser.contextualIdentities.onCreated,
-      ContextualIdentitiesEvents.onContainerCreated,
-      EventListenerAction.ADD,
-    );
-    eventListenerActions(
-      browser.contextualIdentities.onRemoved,
-      ContextualIdentitiesEvents.onContainerRemoved,
-      EventListenerAction.ADD,
-    );
-    eventListenerActions(
-      browser.contextualIdentities.onUpdated,
-      ContextualIdentitiesEvents.onContainerUpdated,
-      EventListenerAction.ADD,
-    );
-    cadLog(
-      {
-        msg: `ContextualIdentitiesEvents.deInit:  Container Events have been added.`,
-      },
-      getSetting(StoreUser.store.getState(), SettingID.DEBUG_MODE) as boolean,
-    );
   }
 
   /**
-   * This removes all related event listeners and attempts to 'un-define' existing containers.
+   * Attempts to 'un-define' existing containers in the cache.
    */
   public static async deInit(): Promise<void> {
-    if (!ContextualIdentitiesEvents.isInitialized) return;
-    eventListenerActions(
-      browser.contextualIdentities.onCreated,
-      ContextualIdentitiesEvents.onContainerCreated,
-      EventListenerAction.REMOVE,
-    );
-    eventListenerActions(
-      browser.contextualIdentities.onRemoved,
-      ContextualIdentitiesEvents.onContainerRemoved,
-      EventListenerAction.REMOVE,
-    );
-    eventListenerActions(
-      browser.contextualIdentities.onUpdated,
-      ContextualIdentitiesEvents.onContainerUpdated,
-      EventListenerAction.REMOVE,
-    );
-    ContextualIdentitiesEvents.isInitialized = false;
+    if (!browser.contextualIdentities) return;
     const existingContainers = await browser.contextualIdentities.query({});
     for (const ci of existingContainers) {
       StoreUser.store.dispatch({
@@ -87,7 +53,7 @@ export default class ContextualIdentitiesEvents extends StoreUser {
     }
     cadLog(
       {
-        msg: `ContextualIdentitiesEvents.deInit:  Container Events have been removed.`,
+        msg: `ContextualIdentitiesEvents.deInit:  Container cache has been cleared.`,
       },
       getSetting(StoreUser.store.getState(), SettingID.DEBUG_MODE) as boolean,
     );
@@ -100,6 +66,10 @@ export default class ContextualIdentitiesEvents extends StoreUser {
   public static onContainerCreated(
     changeInfo: contextualIdentitiesChangeInfo,
   ): void {
+    if (
+      !getSetting(StoreUser.store.getState(), SettingID.CONTEXTUAL_IDENTITIES)
+    )
+      return;
     StoreUser.store.dispatch({
       payload: {
         key: changeInfo.contextualIdentity.cookieStoreId,
@@ -116,6 +86,10 @@ export default class ContextualIdentitiesEvents extends StoreUser {
   public static onContainerRemoved(
     changeInfo: contextualIdentitiesChangeInfo,
   ): void {
+    if (
+      !getSetting(StoreUser.store.getState(), SettingID.CONTEXTUAL_IDENTITIES)
+    )
+      return;
     // Only remove expression list id if setting is enabled.
     if (
       getSetting(
@@ -144,6 +118,10 @@ export default class ContextualIdentitiesEvents extends StoreUser {
   public static onContainerUpdated(
     changeInfo: contextualIdentitiesChangeInfo,
   ): void {
+    if (
+      !getSetting(StoreUser.store.getState(), SettingID.CONTEXTUAL_IDENTITIES)
+    )
+      return;
     const cache = StoreUser.store.getState().cache;
     if (
       cache[changeInfo.contextualIdentity.cookieStoreId] &&
@@ -195,6 +173,4 @@ export default class ContextualIdentitiesEvents extends StoreUser {
       }),
     );
   }
-
-  protected static isInitialized = false;
 }

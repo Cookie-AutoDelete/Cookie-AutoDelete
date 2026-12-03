@@ -10,7 +10,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import { advanceTo, clear } from 'jest-date-mock';
+import { advanceTo, clear } from '../dateMock';
 import { when } from 'jest-when';
 import { initialState } from '../../src/redux/State';
 import {
@@ -37,6 +37,15 @@ const spyLib: JestSpyObject = global.generateSpies(Lib);
 jest.requireActual('../../src/services/CleanupService');
 import * as CleanupService from '../../src/services/CleanupService';
 import { CADCOOKIENAME } from '../../src/services/Libs';
+import {
+  ListType,
+  OpenTabStatus,
+  ReasonClean,
+  ReasonKeep,
+  SettingID,
+  SiteDataType,
+  browserName,
+} from '../../src/typings/Enums';
 const spyCleanupService: JestSpyObject = global.generateSpies(CleanupService);
 
 const sampleTab: browser.tabs.Tab = {
@@ -50,7 +59,6 @@ const sampleTab: browser.tabs.Tab = {
   isInReaderMode: false,
   lastAccessed: 12345678,
   pinned: false,
-  selected: true,
   url: 'https://example.com',
   windowId: 1,
 };
@@ -289,7 +297,7 @@ describe('CleanupService', () => {
 
     it('should be called 5 times for cookies.remove', async () => {
       await cleanCookies(initialState, removeCookies);
-      expect(global.browser.cookies.remove).toBeCalledTimes(5);
+      expect(global.browser.cookies.remove).toHaveBeenCalledTimes(5);
     });
 
     it('should throw an error for cookies.remove', async () => {
@@ -348,7 +356,7 @@ describe('CleanupService', () => {
     });
 
     it('should not clean anything if browserDetect value is missing or is not Firefox or Chrome', async () => {
-      const spyBrowserDetect = jest.spyOn(global, 'browserDetect');
+      const spyBrowserDetect = jest.spyOn(Lib, 'detectBrowser');
       await cleanCookiesOperation(sampleState, cleanupProperties);
       expect(spyBrowserDetect).toHaveBeenCalledTimes(1);
       expect(global.browser.cookies.remove).not.toHaveBeenCalled();
@@ -839,7 +847,7 @@ describe('CleanupService', () => {
     });
 
     it('should call browserDetect if one in cache is undefined', async () => {
-      const spyBrowserDetect = jest.spyOn(global, 'browserDetect');
+      const spyBrowserDetect = jest.spyOn(Lib, 'detectBrowser');
       await cleanSiteData(
         sampleState,
         SiteDataType.CACHE,
@@ -890,8 +898,8 @@ describe('CleanupService', () => {
       expect(await clearCookiesForThisDomain(initialState, googleTab)).toBe(
         true,
       );
-      expect(global.browser.cookies.remove).toBeCalledTimes(2);
-      expect(global.browser.notifications.create).toBeCalledTimes(1);
+      expect(global.browser.cookies.remove).toHaveBeenCalledTimes(2);
+      expect(global.browser.notifications.create).toHaveBeenCalledTimes(1);
       expect(global.browser.i18n.getMessage.mock.calls[1][0]).toBe(
         'manualCleanSuccess',
       );
@@ -912,8 +920,8 @@ describe('CleanupService', () => {
       expect(await clearCookiesForThisDomain(initialState, googleTab)).toBe(
         false,
       );
-      expect(global.browser.cookies.remove).toBeCalledTimes(0);
-      expect(global.browser.notifications.create).toBeCalledTimes(1);
+      expect(global.browser.cookies.remove).toHaveBeenCalledTimes(0);
+      expect(global.browser.notifications.create).toHaveBeenCalledTimes(1);
       expect(global.browser.i18n.getMessage.mock.calls[1][0]).toBe(
         'manualCleanNothing',
       );
@@ -930,8 +938,8 @@ describe('CleanupService', () => {
       expect(await clearCookiesForThisDomain(initialState, googleTab)).toBe(
         false,
       );
-      expect(global.browser.cookies.remove).toBeCalledTimes(1);
-      expect(global.browser.notifications.create).toBeCalledTimes(1);
+      expect(global.browser.cookies.remove).toHaveBeenCalledTimes(1);
+      expect(global.browser.notifications.create).toHaveBeenCalledTimes(1);
       expect(global.browser.i18n.getMessage.mock.calls[1][0]).toBe(
         'manualCleanSuccess',
       );
@@ -944,37 +952,57 @@ describe('CleanupService', () => {
   });
 
   describe('clearLocalStorageForThisDomain()', () => {
-    it('should clear localstorage from active tab (via tabs.executeScript)', async () => {
-      when(global.browser.tabs.executeScript)
-        .calledWith(undefined, expect.any(Object))
-        .mockResolvedValue([{ local: 2, session: 0 }] as never);
+    const tabWithId = { ...sampleTab, id: 7 };
+    it('should clear localstorage of the tab (via scripting.executeScript)', async () => {
+      when(global.browser.scripting.executeScript)
+        .calledWith(expect.any(Object))
+        .mockResolvedValue([{ result: { local: 2, session: 0 } }] as never);
       expect(
-        await clearLocalStorageForThisDomain(initialState, sampleTab),
+        await clearLocalStorageForThisDomain(initialState, tabWithId),
       ).toBe(true);
-      expect(global.browser.tabs.executeScript).toBeCalledTimes(1);
-      expect(global.browser.notifications.create).toBeCalledTimes(1);
+      expect(global.browser.scripting.executeScript).toHaveBeenCalledTimes(1);
+      expect(global.browser.notifications.create).toHaveBeenCalledTimes(1);
     });
-    it('should show error notification if browser.tabs.executeScript threw an error', async () => {
-      when(global.browser.tabs.executeScript)
-        .calledWith(undefined, expect.any(Object))
+    it('should target the given tab id', async () => {
+      when(global.browser.scripting.executeScript)
+        .calledWith(expect.any(Object))
+        .mockResolvedValue([{ result: { local: 1, session: 1 } }] as never);
+      await clearLocalStorageForThisDomain(initialState, tabWithId);
+      expect(
+        global.browser.scripting.executeScript.mock.calls[0][0].target,
+      ).toEqual({ tabId: 7 });
+    });
+    it('should fail with an error notification if the tab has no id', async () => {
+      expect(
+        await clearLocalStorageForThisDomain(initialState, {
+          ...sampleTab,
+          id: undefined,
+        }),
+      ).toBe(false);
+      expect(global.browser.scripting.executeScript).not.toHaveBeenCalled();
+      expect(spyLib.throwErrorNotification).toHaveBeenCalledTimes(1);
+    });
+    it('should show error notification if browser.scripting.executeScript threw an error', async () => {
+      when(global.browser.scripting.executeScript)
+        .calledWith(expect.any(Object))
         .mockRejectedValue(new Error('test') as never);
       expect(
-        await clearLocalStorageForThisDomain(initialState, sampleTab),
+        await clearLocalStorageForThisDomain(initialState, tabWithId),
       ).toBe(false);
-      expect(global.browser.tabs.executeScript).toBeCalledTimes(1);
-      expect(spyLib.throwErrorNotification).toBeCalledTimes(1);
-      expect(spyLib.showNotification).toBeCalledTimes(1);
+      expect(global.browser.scripting.executeScript).toHaveBeenCalledTimes(1);
+      expect(spyLib.throwErrorNotification).toHaveBeenCalledTimes(1);
+      expect(spyLib.showNotification).toHaveBeenCalledTimes(1);
     });
-    it('should only show the no cleanup done notification if browser.tabs.executeScript threw a non-error type', async () => {
-      when(global.browser.tabs.executeScript)
-        .calledWith(undefined, expect.any(Object))
+    it('should only show the no cleanup done notification if browser.scripting.executeScript threw a non-error type', async () => {
+      when(global.browser.scripting.executeScript)
+        .calledWith(expect.any(Object))
         .mockRejectedValue('error' as never);
       expect(
-        await clearLocalStorageForThisDomain(initialState, sampleTab),
+        await clearLocalStorageForThisDomain(initialState, tabWithId),
       ).toBe(false);
-      expect(global.browser.tabs.executeScript).toBeCalledTimes(1);
+      expect(global.browser.scripting.executeScript).toHaveBeenCalledTimes(1);
       expect(spyLib.throwErrorNotification).not.toHaveBeenCalled();
-      expect(spyLib.showNotification).toBeCalledTimes(1);
+      expect(spyLib.showNotification).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1036,6 +1064,30 @@ describe('CleanupService', () => {
       };
       const result = filterSiteData(cleanReasonObj, SiteDataType.CACHE);
       expect(result).toBe(true);
+    });
+    it('should return true for an expired cookie without any expression', () => {
+      const cleanReasonObj: CleanReasonObject = {
+        cached: false,
+        cleanCookie: true,
+        cookie: {
+          ...mockCookie,
+        },
+        openTabStatus: OpenTabStatus.TabsWasNotIgnored,
+        reason: ReasonClean.ExpiredCookie,
+      };
+      expect(filterSiteData(cleanReasonObj, SiteDataType.CACHE)).toBe(true);
+    });
+    it('should return false for a reason that is not a no-list cleanup, even without an expression', () => {
+      const cleanReasonObj: CleanReasonObject = {
+        cached: false,
+        cleanCookie: true,
+        cookie: {
+          ...mockCookie,
+        },
+        openTabStatus: OpenTabStatus.TabsWasNotIgnored,
+        reason: ReasonClean.MatchedExpressionButNoCookieName,
+      };
+      expect(filterSiteData(cleanReasonObj, SiteDataType.CACHE)).toBe(false);
     });
     it('should return true because of no matched expression on a CAD Cookie on restart', () => {
       const cleanReasonObj: CleanReasonObject = {
@@ -1818,92 +1870,29 @@ describe('CleanupService', () => {
       expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
     });
 
-    describe('Cache', () => {
-      it('should not call cleanSiteData for: Firefox 77, cacheCleanup true', async () => {
-        await otherBrowsingDataCleanup(cacheState, []);
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
+    const sites: [string, State][] = [
+      ['Cache', cacheState],
+      ['IndexedDB', indexedDBState],
+      ['LocalStorage', localStorageState],
+      ['PluginData', pluginDataState],
+      ['ServiceWorkers', serviceWorkersState],
+    ];
 
-      it('should not call cleanSiteData for: Firefox 78, cacheCleanup false', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...ffState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '78',
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should call cleanSiteData for: Firefox 78, cacheCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...cacheState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '78',
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
-
-      it('should call cleanSiteData for: Chrome, cacheCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...cacheState,
-            cache: {
-              browserDetect: browserName.Chrome,
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    describe('IndexedDB', () => {
-      it('should not call cleanSiteData for: Firefox 76, indexedDBCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...indexedDBState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '76',
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should not call cleanSiteData for: Firefox 77, indexedDBCleanup false', async () => {
+    describe.each(sites)('%s', (_name, enabledState) => {
+      it('should not call cleanSiteData if its setting is false', async () => {
         await otherBrowsingDataCleanup(ffState, []);
         expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
       });
 
-      it('should call cleanSiteData for: Firefox 77, indexedDBCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...indexedDBState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '77',
-            },
-          },
-          [],
-        );
+      it('should call cleanSiteData in Firefox if its setting is true', async () => {
+        await otherBrowsingDataCleanup(enabledState, []);
         expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
       });
 
-      it('should call cleanSiteData for: Chrome, indexedDBCleanup true', async () => {
+      it('should call cleanSiteData in Chrome if its setting is true', async () => {
         await otherBrowsingDataCleanup(
           {
-            ...indexedDBState,
+            ...enabledState,
             cache: {
               browserDetect: browserName.Chrome,
             },
@@ -1911,148 +1900,52 @@ describe('CleanupService', () => {
           [],
         );
         expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not call cleanSiteData in Firefox for Android', async () => {
+        await otherBrowsingDataCleanup(
+          {
+            ...enabledState,
+            cache: {
+              browserDetect: browserName.Firefox,
+              platformOs: 'android',
+            },
+          },
+          [],
+        );
+        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
       });
     });
 
-    describe('LocalStorage', () => {
-      it('should not call cleanSiteData for: Firefox 57, localStorageCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...localStorageState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '57',
+    it('should clean every enabled site data type, in order', async () => {
+      await otherBrowsingDataCleanup(
+        {
+          ...ffState,
+          settings: {
+            ...initialState.settings,
+            [SettingID.CLEANUP_CACHE]: {
+              name: SettingID.CLEANUP_CACHE,
+              value: true,
+            },
+            [SettingID.CLEANUP_SERVICEWORKERS]: {
+              name: SettingID.CLEANUP_SERVICEWORKERS,
+              value: true,
             },
           },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should not call cleanSiteData for: Firefox 77, localStorageCleanup false', async () => {
-        await otherBrowsingDataCleanup(ffState, []);
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should call cleanSiteData for: Firefox 77, localStorageCleanup true', async () => {
-        await otherBrowsingDataCleanup(localStorageState, []);
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
-
-      it('should call cleanSiteData for: Chrome, localStorageCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...indexedDBState,
-            cache: {
-              browserDetect: browserName.Chrome,
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    describe('PluginData', () => {
-      it('should not call cleanSiteData for: Firefox 77, pluginDataCleanup true', async () => {
-        await otherBrowsingDataCleanup(pluginDataState, []);
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should not call cleanSiteData for: Firefox 78, pluginDataCleanup false', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...ffState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '78',
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should call cleanSiteData for: Firefox 77, pluginDataCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...pluginDataState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '78',
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
-
-      it('should call cleanSiteData for: Chrome, pluginDataCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...pluginDataState,
-            cache: {
-              browserDetect: browserName.Chrome,
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    describe('ServiceWorkers', () => {
-      it('should not call cleanSiteData for: Firefox 76, serviceWorkersCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...serviceWorkersState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '76',
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should not call cleanSiteData for: Firefox 77, serviceWorkersCleanup false', async () => {
-        await otherBrowsingDataCleanup(ffState, []);
-        expect(spyCleanupService.cleanSiteData).not.toHaveBeenCalled();
-      });
-
-      it('should call cleanSiteData for: Firefox 77, serviceWorkersCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...serviceWorkersState,
-            cache: {
-              ...ffState.cache,
-              browserVersion: '77',
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
-
-      it('should call cleanSiteData for: Chrome, serviceWorkersCleanup true', async () => {
-        await otherBrowsingDataCleanup(
-          {
-            ...serviceWorkersState,
-            cache: {
-              browserDetect: browserName.Chrome,
-            },
-          },
-          [],
-        );
-        expect(spyCleanupService.cleanSiteData).toHaveBeenCalledTimes(1);
-      });
+        },
+        [],
+      );
+      expect(
+        spyCleanupService.cleanSiteData.mock.calls.map(
+          ([, sd]: [unknown, string]) => sd,
+        ),
+      ).toEqual([SiteDataType.CACHE, SiteDataType.SERVICEWORKERS]);
     });
   });
 
   describe('prepareCookie()', () => {
     it('should call all three relevant functions by default', () => {
-      prepareCookie(mockCookie);
+      prepareCookie(mockCookie as browser.cookies.Cookie);
       expect(spyLib.prepareCookieDomain).toHaveBeenCalledTimes(1);
       expect(spyLib.getHostname).toHaveBeenCalledTimes(1);
       expect(spyLib.extractMainDomain).toHaveBeenCalledTimes(1);
@@ -2065,7 +1958,7 @@ describe('CleanupService', () => {
         path: '/folder/file.html',
       };
 
-      const result = prepareCookie(mockFileCookie);
+      const result = prepareCookie(mockFileCookie as browser.cookies.Cookie);
       expect(spyLib.prepareCookieDomain).toHaveBeenCalledTimes(1);
       expect(spyLib.getHostname).not.toHaveBeenCalled();
       expect(spyLib.extractMainDomain).not.toHaveBeenCalled();
@@ -2135,7 +2028,7 @@ describe('CleanupService', () => {
     });
 
     it('should call browserDetect if one in cache is undefined', async () => {
-      const spyBrowserDetect = jest.spyOn(global, 'browserDetect');
+      const spyBrowserDetect = jest.spyOn(Lib, 'detectBrowser');
       await removeSiteData(
         sampleState,
         SiteDataType.CACHE,

@@ -10,6 +10,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { ListType } from '../../typings/Enums';
+
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import { Dispatch } from 'redux';
@@ -30,7 +32,7 @@ interface OwnProps {
   expressions: ReadonlyArray<Expression>;
   expressionColumnTitle: string;
   storeId: string;
-  emptyElement: JSX.Element;
+  emptyElement: React.JSX.Element;
 }
 
 interface DispatchProps {
@@ -205,7 +207,7 @@ class ExpressionTable extends Component<ExpressionTableProps, EmptyState> {
                   <IconButton
                     title={browser.i18n.getMessage('saveExpressionText')}
                     className="btn-outline-success"
-                    iconName="save"
+                    iconName="floppy-disk"
                     styleReact={{
                       float: 'right',
                       marginTop: '8px',
@@ -276,7 +278,7 @@ class ExpressionTable extends Component<ExpressionTableProps, EmptyState> {
                       ? browser.i18n.getMessage('toggleToGreyListWordText')
                       : browser.i18n.getMessage('toggleToWhiteListWordText')
                   }`}
-                  iconName="exchange-alt"
+                  iconName="arrow-right-arrow-left"
                   className="btn-outline-dark showOnRowHover"
                   styleReact={{
                     marginTop: '5px',

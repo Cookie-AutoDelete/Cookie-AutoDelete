@@ -12,10 +12,11 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import ReactDOM from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
-import { createUIStore } from 'redux-webext';
-import { isChrome, sleep } from '../../services/Libs';
+import type { Store } from 'redux';
+import { createUIStore } from '../../redux/StoreBridge';
+import { isChrome } from '../../services/Libs';
 import ErrorBoundary from '../common_components/ErrorBoundary';
 import fontAwesomeImports from '../font-awesome-imports';
 import App from './App';
@@ -23,11 +24,8 @@ import App from './App';
 fontAwesomeImports();
 
 async function initApp() {
-  let store = await createUIStore();
-  while (!store.getState()) {
-    await sleep(250);
-    store = await createUIStore();
-  }
+  // Resolves once the background has sent the state (and reconnects if it sleeps).
+  const store = (await createUIStore()) as unknown as Store;
   const mountNode = document.createElement('div');
   document.body.appendChild(mountNode);
 
@@ -35,13 +33,12 @@ async function initApp() {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 
-  ReactDOM.render(
+  createRoot(mountNode).render(
     <Provider store={store}>
       <ErrorBoundary>
         <App />
       </ErrorBoundary>
     </Provider>,
-    mountNode,
   );
 }
 

@@ -49,11 +49,6 @@ td {
   width: 40em;
 }
 
-/* Bootstrap overrides */
-.form-group {
-  margin-bottom: 0.5rem;
-}
-
 .menu {
   background-color: #26292e;
   height: 100%;

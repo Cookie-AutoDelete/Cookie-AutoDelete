@@ -13,11 +13,13 @@
  * SOFTWARE.
  */
 
-import { advanceTo, clear } from 'jest-date-mock';
+import { advanceTo, clear } from '../dateMock';
 import {
   appendDynamicTimestamp,
   downloadObjectAsJSON,
+  toggleSiteData,
 } from '../../src/ui/UILibs';
+import { SiteDataType } from '../../src/typings/Enums';
 
 describe('appendDynamicTimestamp', () => {
   afterEach(() => {
@@ -59,5 +61,31 @@ describe('downloadObjectAsJSON', () => {
       downloadName: 'CAD_TestExport_2020-05-08_01.23.45.json',
       status: true,
     });
+  });
+});
+
+describe('toggleSiteData', () => {
+  it('should add a type without changing the list it was given', () => {
+    const current = [SiteDataType.CACHE];
+    const result = toggleSiteData(current, SiteDataType.INDEXEDDB, true);
+    expect(result).toEqual([SiteDataType.CACHE, SiteDataType.INDEXEDDB]);
+    expect(current).toEqual([SiteDataType.CACHE]);
+  });
+  it('should remove a type without changing the list it was given', () => {
+    const current = [SiteDataType.CACHE, SiteDataType.INDEXEDDB];
+    const result = toggleSiteData(current, SiteDataType.CACHE, false);
+    expect(result).toEqual([SiteDataType.INDEXEDDB]);
+    expect(current).toEqual([SiteDataType.CACHE, SiteDataType.INDEXEDDB]);
+  });
+  it('should not add a type twice', () => {
+    expect(
+      toggleSiteData([SiteDataType.CACHE], SiteDataType.CACHE, true),
+    ).toEqual([SiteDataType.CACHE]);
+  });
+  it('should handle an expression without a list yet', () => {
+    expect(toggleSiteData(undefined, SiteDataType.CACHE, true)).toEqual([
+      SiteDataType.CACHE,
+    ]);
+    expect(toggleSiteData(undefined, SiteDataType.CACHE, false)).toEqual([]);
   });
 });

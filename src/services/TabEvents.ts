@@ -11,8 +11,7 @@
  * SOFTWARE.
  */
 
-import shortid from 'shortid';
-import AlarmEvents from './AlarmEvents';
+import CleanupScheduler from './CleanupScheduler';
 import {
   checkIfProtected,
   showNumberOfCookiesInIcon,
@@ -29,7 +28,9 @@ import {
   isFirstPartyIsolate,
   returnOptionalCookieAPIAttributes,
 } from './Libs';
+import { getSession, setSession } from './SessionState';
 import StoreUser from './StoreUser';
+import { SettingID } from '../typings/Enums';
 
 export default class TabEvents extends StoreUser {
   public static onTabDiscarded(
@@ -82,8 +83,8 @@ export default class TabEvents extends StoreUser {
       if (changeInfo.favIconUrl && debug) {
         changeInfo.favIconUrl = '***';
       }
-      if (!TabEvents.onTabUpdateDelay) {
-        TabEvents.onTabUpdateDelay = true;
+      if (!TabEvents.pendingTabUpdates.has(tabId)) {
+        TabEvents.pendingTabUpdates.add(tabId);
         cadLog(
           {
             msg: 'TabEvents.onTabUpdate: action delay has been set for ~750 ms.',
@@ -100,7 +101,7 @@ export default class TabEvents extends StoreUser {
             debug,
           );
           TabEvents.getAllCookieActions(tab);
-          TabEvents.onTabUpdateDelay = false;
+          TabEvents.pendingTabUpdates.delete(tabId);
           cadLog(
             {
               msg: 'TabEvents.onTabUpdate: actions have been processed and flag cleared.',
@@ -145,6 +146,7 @@ export default class TabEvents extends StoreUser {
           debug,
         );
         TabEvents.tabToDomain[tabId] = mainDomain;
+        TabEvents.persist();
       } else if (
         TabEvents.tabToDomain[tabId] !== mainDomain &&
         (mainDomain !== '' ||
@@ -155,6 +157,7 @@ export default class TabEvents extends StoreUser {
       ) {
         const oldMainDomain = TabEvents.tabToDomain[tabId];
         TabEvents.tabToDomain[tabId] = mainDomain;
+        TabEvents.persist();
         if (
           getSetting(StoreUser.store.getState(), SettingID.CLEAN_DOMAIN_CHANGE)
         ) {
@@ -224,6 +227,7 @@ export default class TabEvents extends StoreUser {
       getSetting(StoreUser.store.getState(), SettingID.DEBUG_MODE) as boolean,
     );
     delete TabEvents.tabToDomain[tabId];
+    TabEvents.persist();
   }
 
   public static cleanFromTabEvents = async (): Promise<void> => {
@@ -232,23 +236,21 @@ export default class TabEvents extends StoreUser {
       SettingID.DEBUG_MODE,
     ) as boolean;
     if (getSetting(StoreUser.store.getState(), SettingID.ACTIVE_MODE)) {
-      const alarm = await browser.alarms.get('activeModeAlarm');
-      if (!alarm || (alarm.name && alarm.name !== 'activeModeAlarm')) {
+      if (await CleanupScheduler.isPending()) {
         cadLog(
           {
-            msg: 'TabEvents.cleanFromTabEvents:  No Alarms detected.  Creating alarm for cleaning...',
+            msg: 'TabEvents.cleanFromTabEvents:  A cleanup is scheduled already.  Cleaning will commence soon.',
           },
           debug,
         );
-        await AlarmEvents.createActiveModeAlarm();
       } else {
         cadLog(
           {
-            msg: 'TabEvents.cleanFromTabEvents:  An alarm for cleaning was created already.  Cleaning will commence soon.',
-            x: alarm,
+            msg: 'TabEvents.cleanFromTabEvents:  No cleanup scheduled.  Scheduling cleanup...',
           },
           debug,
         );
+        await CleanupScheduler.schedule();
       }
     }
   };
@@ -303,11 +305,13 @@ export default class TabEvents extends StoreUser {
         StoreUser.store.getState(),
         {
           expirationDate: Math.floor(Date.now() / 1000 + 31557600),
-          firstPartyDomain: (await isFirstPartyIsolate())
+          firstPartyDomain: (await isFirstPartyIsolate(
+            StoreUser.store.getState().cache,
+          ))
             ? extractMainDomain(getHostname(tab.url))
             : '',
           name: CADCOOKIENAME,
-          path: `/${shortid.generate()}`,
+          path: `/${crypto.randomUUID()}`,
           storeId: tab.cookieStoreId,
           url: tab.url,
           value: CADCOOKIENAME,
@@ -355,8 +359,18 @@ export default class TabEvents extends StoreUser {
       showNumberOfCookiesInIcon(tab, cookieLength);
     }
   };
-  // Add a delay to prevent multiple spawns of the browsingDataCleanup cookie
-  protected static onTabUpdateDelay = false;
+  /** Reloads the tab -> domain map after the background was suspended. */
+  public static async restore(): Promise<void> {
+    TabEvents.tabToDomain = (await getSession('tabToDomain')) ?? {};
+  }
+
+  protected static persist(): void {
+    setSession({ tabToDomain: TabEvents.tabToDomain }).catch(() => undefined);
+  }
+
+  // Add a delay to prevent multiple spawns of the browsingDataCleanup cookie.
+  // Tracked per tab so that a pending update of one tab does not drop the updates of other tabs.
+  protected static pendingTabUpdates = new Set<number>();
 
   protected static tabToDomain: { [key: number]: string } = {};
 }

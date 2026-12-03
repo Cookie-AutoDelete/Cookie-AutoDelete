@@ -329,10 +329,6 @@
     "message": "To see only debug outputs by this extension, filter output by the following line:",
     "description": "To see only debug outputs by this extension, filter output by the following line. Found after enabling debug mode."
   },
-  "filterText": {
-    "message": "Filter",
-    "description": "Filter"
-  },
   "greyListWordText": {
     "message": "Greylist",
     "description": "Greylist"
@@ -346,6 +342,14 @@
         "example": "List of Expressions <- the translated version"
       }
     }
+  },
+  "hostPermissionGrantText": {
+    "message": "Grant Access",
+    "description": "Button that asks the browser for access to all sites again."
+  },
+  "hostPermissionMissingText": {
+    "message": "Cookie AutoDelete has no access to websites, so it cannot read or delete cookies. Grant access to let it work again.",
+    "description": "Warning shown when the permission to access all websites was turned off in the browser."
   },
   "importCoreSettingsFailed": {
     "message": "Import Core Settings Failed - Found unknown setting",
@@ -516,10 +520,6 @@
   "keepServiceWorkersGreyText": {
     "message": "Keep Service Workers until restart",
     "description": "Keep Service Workers until restart. Found in Expression Options. For Greylist entries."
-  },
-  "keepText": {
-    "message": "Keep",
-    "description": "Keep"
   },
   "listTypeText": {
     "message": "List Type",
@@ -699,10 +699,6 @@
     "message": "Menu",
     "description": "Menu. Only shown when the settings screen is small / when the hamburger icon shows / when the menu is collapsed."
   },
-  "minutesText": {
-    "message": "minute(s)",
-    "description": "minute(s)"
-  },
   "missingContainerText": {
     "message": "INVALID CONTAINER",
     "description": "INVALID CONTAINER. Shown when a CAD list exists but cannot link id to available containers (Firefox)."
@@ -726,10 +722,6 @@
   "noRulesText": {
     "message": "No rules matched this domain.",
     "description": "No rules matched this domain"
-  },
-  "noneText": {
-    "message": "None",
-    "description": "None"
   },
   "notificationContent": {
     "message": "Some site data, including $Num$ Cookie(s), removed from $total$ domain(s), including: $Websites$",

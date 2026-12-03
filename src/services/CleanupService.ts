@@ -14,6 +14,7 @@
 import {
   CADCOOKIENAME,
   cadLog,
+  detectBrowser,
   extractMainDomain,
   getHostname,
   getSetting,
@@ -30,8 +31,16 @@ import {
   sleep,
   throwErrorNotification,
   trimDot,
-  undefinedIsTrue,
 } from './Libs';
+import {
+  ListType,
+  OpenTabStatus,
+  ReasonClean,
+  ReasonKeep,
+  SettingID,
+  SiteDataType,
+  browserName,
+} from '../typings/Enums';
 
 /** Prepare a cookie for deletion */
 export const prepareCookie = (
@@ -213,7 +222,7 @@ export const isSafeToClean = (
     matchedExpression &&
     matchedExpression.listType === ListType.GREY &&
     // Tests the cleanAllCookies flag and if it doesn't include that name or if there is no cookieNames
-    (undefinedIsTrue(matchedExpression.cleanAllCookies) ||
+    ((matchedExpression.cleanAllCookies ?? true) ||
       (matchedExpression.cookieNames &&
         !matchedExpression.cookieNames.includes(cookieProperties.name)))
   ) {
@@ -253,7 +262,7 @@ export const isSafeToClean = (
   }
   if (
     matchedExpression &&
-    !undefinedIsTrue(matchedExpression.cleanAllCookies) &&
+    !(matchedExpression.cleanAllCookies ?? true) &&
     matchedExpression.cookieNames &&
     !matchedExpression.cookieNames.includes(cookieProperties.name)
   ) {
@@ -295,7 +304,7 @@ export const cleanCookies = async (
   state: State,
   markedForDeletion: CleanReasonObject[],
 ): Promise<void> => {
-  const promiseArr: Promise<browser.cookies.Cookie | null>[] = [];
+  const promiseArr: Promise<unknown>[] = [];
   markedForDeletion.forEach((obj) => {
     const cookieProperties = obj.cookie;
     const cookieAPIProperties = returnOptionalCookieAPIAttributes(state, {
@@ -318,9 +327,7 @@ export const cleanCookies = async (
     const promise = browser.cookies.remove(cookieRemove);
     promiseArr.push(promise);
   });
-  await Promise.all(promiseArr).catch((e) => {
-    throw e;
-  });
+  await Promise.all(promiseArr);
 };
 
 // Cleanup of all cookies for domain.
@@ -395,16 +402,26 @@ export const clearLocalStorageForThisDomain = async (
   state: State,
   tab: browser.tabs.Tab,
 ): Promise<boolean> => {
-  // Using this method to ensure cross browser compatibility
   try {
+    if (tab.id === undefined) throw new Error('Tab has no id.');
     let local = 0;
     let session = 0;
-    const result = await browser.tabs.executeScript(undefined, {
-      code: `var cad_r = {local: window.localStorage.length, session: window.sessionStorage.length};window.localStorage.clear();window.sessionStorage.clear();cad_r;`,
+    const result = await browser.scripting.executeScript({
+      // Runs inside the page, so it must be self-contained.
+      func: () => {
+        const counts = {
+          local: window.localStorage.length,
+          session: window.sessionStorage.length,
+        };
+        window.localStorage.clear();
+        window.sessionStorage.clear();
+        return counts;
+      },
+      target: { tabId: tab.id },
     });
-    result.forEach((frame: { [key: string]: any }) => {
-      local += frame.local;
-      session += frame.session;
+    result.forEach((frame) => {
+      local += frame.result?.local ?? 0;
+      session += frame.result?.session ?? 0;
     });
     showNotification(
       {
@@ -497,7 +514,7 @@ export const clearSiteDataForThisDomain = async (
 export const removeSiteData = async (
   state: State,
   siteData: SiteDataType,
-  bName: browserName = browserDetect() as browserName,
+  bName: browserName = detectBrowser(),
   domains: string[],
   debug: boolean,
   manual = false,
@@ -505,7 +522,6 @@ export const removeSiteData = async (
   const listName = ((b: browserName) => {
     switch (b) {
       case browserName.Chrome:
-      case browserName.Opera:
         return 'origins';
       case browserName.Firefox:
       default:
@@ -566,65 +582,21 @@ export const otherBrowsingDataCleanup = async (
   state: State,
   isSafeToCleanObjects: CleanReasonObject[],
 ): Promise<ActivityLog['browsingDataCleanup']> => {
-  const chrome = isChrome(state.cache);
-  const debug = getSetting(state, SettingID.DEBUG_MODE) as boolean;
   const browsingDataResult: ActivityLog['browsingDataCleanup'] = {};
-  const ffVersion = Number.parseInt(state.cache.browserVersion);
-  if (
-    getSetting(state, SettingID.CLEANUP_CACHE) &&
-    ((isFirefoxNotAndroid(state.cache) && ffVersion >= 78) || chrome)
-  ) {
-    browsingDataResult[SiteDataType.CACHE] = await cleanSiteData(
-      state,
-      SiteDataType.CACHE,
-      isSafeToCleanObjects,
-      state.cache.browserDetect,
-      debug,
-    );
+  // Firefox for Android has no support for these.
+  if (!isFirefoxNotAndroid(state.cache) && !isChrome(state.cache)) {
+    return browsingDataResult;
   }
-  if (
-    getSetting(state, SettingID.CLEANUP_INDEXEDDB) &&
-    ((isFirefoxNotAndroid(state.cache) && ffVersion >= 77) || chrome)
-  ) {
-    browsingDataResult[SiteDataType.INDEXEDDB] = await cleanSiteData(
+  const debug = getSetting(state, SettingID.DEBUG_MODE) as boolean;
+  for (const siteData of SITEDATATYPES) {
+    if (
+      !getSetting(state, `${siteDataToBrowser(siteData)}Cleanup` as SettingID)
+    ) {
+      continue;
+    }
+    browsingDataResult[siteData] = await cleanSiteData(
       state,
-      SiteDataType.INDEXEDDB,
-      isSafeToCleanObjects,
-      state.cache.browserDetect,
-      debug,
-    );
-  }
-  if (
-    getSetting(state, SettingID.CLEANUP_LOCALSTORAGE) &&
-    ((isFirefoxNotAndroid(state.cache) && ffVersion >= 58) || chrome)
-  ) {
-    browsingDataResult[SiteDataType.LOCALSTORAGE] = await cleanSiteData(
-      state,
-      SiteDataType.LOCALSTORAGE,
-      isSafeToCleanObjects,
-      state.cache.browserDetect,
-      debug,
-    );
-  }
-  if (
-    getSetting(state, SettingID.CLEANUP_PLUGINDATA) &&
-    ((isFirefoxNotAndroid(state.cache) && ffVersion >= 78) || chrome)
-  ) {
-    browsingDataResult[SiteDataType.PLUGINDATA] = await cleanSiteData(
-      state,
-      SiteDataType.PLUGINDATA,
-      isSafeToCleanObjects,
-      state.cache.browserDetect,
-      debug,
-    );
-  }
-  if (
-    getSetting(state, SettingID.CLEANUP_SERVICEWORKERS) &&
-    ((isFirefoxNotAndroid(state.cache) && ffVersion >= 77) || chrome)
-  ) {
-    browsingDataResult[SiteDataType.SERVICEWORKERS] = await cleanSiteData(
-      state,
-      SiteDataType.SERVICEWORKERS,
+      siteData,
       isSafeToCleanObjects,
       state.cache.browserDetect,
       debug,
@@ -646,7 +618,7 @@ export const cleanSiteData = async (
   state: State,
   siteData: SiteDataType,
   cleanReasonObjects: CleanReasonObject[],
-  bName: browserName = browserDetect() as browserName,
+  bName: browserName = detectBrowser(),
   debug: boolean,
 ): Promise<string[]> => {
   const domains = cleanReasonObjects
@@ -675,11 +647,6 @@ export const cleanSiteData = async (
   return [];
 };
 
-/** Setup SiteData cleaning.  Undefined will not be cleaned. */
-export const parseCleanSiteData = (bool?: boolean): boolean => {
-  return bool === undefined ? false : bool;
-};
-
 /** Filter the deleted cookies from site data type */
 export const filterSiteData = (
   obj: CleanReasonObject,
@@ -692,14 +659,20 @@ export const filterSiteData = (
     obj.reason === ReasonClean.StartupNoMatchedExpression;
   const isExpiredNotRestart = obj.reason === ReasonClean.ExpiredCookie;
   const isExpiredRestart = obj.reason === ReasonClean.ExpiredCookieRestart;
+  // Cookies that matched no expression at all: CAD's own marker cookie and expired cookies.
+  // (This condition used to be always true for cookies without an expression, because it
+  // tested ReasonClean.CADSiteDataCookieRestart itself instead of comparing the reason with it.
+  // Every reason that can reach this point without an expression is one of these four.)
   const isCADCookieNoExpression =
     (obj.reason === ReasonClean.CADSiteDataCookie ||
-      ReasonClean.CADSiteDataCookieRestart) &&
+      obj.reason === ReasonClean.CADSiteDataCookieRestart ||
+      isExpiredNotRestart ||
+      isExpiredRestart) &&
     obj.expression === undefined;
   const nonBlankCookieHostName = obj.cookie.hostname.trim() !== '';
-  const cleanSiteDataInExpression = parseCleanSiteData(
-    obj.expression?.cleanSiteData?.includes(siteData),
-  );
+  // An expression without a site data list does not clean any site data.
+  const cleanSiteDataInExpression =
+    obj.expression?.cleanSiteData?.includes(siteData) ?? false;
   const isRestartCleanup =
     (isExpiredRestart && obj.expression?.listType === ListType.GREY) ||
     (obj.reason === ReasonClean.CADSiteDataCookieRestart &&
@@ -811,7 +784,7 @@ export const cleanCookiesOperation = async (
   const cookieStoreIds = new Set<string>();
 
   // Manually add default containers.
-  switch (state.cache.browserDetect || (browserDetect() as browserName)) {
+  switch (state.cache.browserDetect || detectBrowser()) {
     case browserName.Firefox:
       cookieStoreIds.add('default');
       cookieStoreIds.add('firefox-default');
@@ -821,7 +794,6 @@ export const cleanCookiesOperation = async (
       }
       break;
     case browserName.Chrome:
-    case browserName.Opera:
       cookieStoreIds.add('0');
       if (await browser.extension.isAllowedIncognitoAccess()) {
         cookieStoreIds.add('1');

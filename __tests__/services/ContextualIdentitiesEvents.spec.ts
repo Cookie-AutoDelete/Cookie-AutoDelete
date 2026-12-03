@@ -22,6 +22,7 @@ import { ReduxAction, ReduxConstants } from '../../src/typings/ReduxConstants';
 import ContextualIdentitiesEvents from '../../src/services/ContextualIdentitiesEvents';
 import * as Lib from '../../src/services/Libs';
 import StoreUser from '../../src/services/StoreUser';
+import { ListType, SettingID } from '../../src/typings/Enums';
 
 jest.requireActual('../../src/services/Libs');
 const spyLib: JestSpyObject = global.generateSpies(Lib);
@@ -70,20 +71,13 @@ const wildCardWhiteListGoogle: Expression = {
   storeId: 'remove-container-1',
 };
 
-class TestContextualIdentitiesEvents extends ContextualIdentitiesEvents {
-  public static getIsInitialized() {
-    return ContextualIdentitiesEvents.isInitialized;
-  }
-  public static setIsInitialized(value: boolean) {
-    ContextualIdentitiesEvents.isInitialized = value;
-  }
-}
-
 const defaultContextualIdentity: browser.contextualIdentities.ContextualIdentity =
   {
     cookieStoreId: 'firefox-container-0',
     color: 'blue',
+    colorCode: '#37adff',
     icon: 'fingerprint',
+    iconUrl: 'resource://usercontext-content/fingerprint.svg',
     name: 'Testing Container',
   };
 
@@ -100,6 +94,10 @@ describe('ContextualIdentitiesEvents', () => {
         { ...defaultContextualIdentity, cookieStoreId: 'firefox-container-99' },
       ] as never);
   });
+  beforeEach(() => {
+    // The container listeners are registered at start-up and ignore events while this is off.
+    TestStore.changeSetting(SettingID.CONTEXTUAL_IDENTITIES, true);
+  });
   afterEach(() => {
     TestStore.resetSetting();
   });
@@ -114,48 +112,50 @@ describe('ContextualIdentitiesEvents', () => {
       // Restore browser.contextualIdentities for future tests
       global.browser.contextualIdentities = jestContextualIdentities;
     });
-    it('should do nothing if contextualIdentities setting is false/disabled', () => {
+    it('should do nothing if contextualIdentities setting is false/disabled', async () => {
       TestStore.changeSetting(SettingID.CONTEXTUAL_IDENTITIES, false);
-      ContextualIdentitiesEvents.init();
-      expect(TestContextualIdentitiesEvents.getIsInitialized()).toEqual(false);
+      await ContextualIdentitiesEvents.init();
+      expect(global.browser.contextualIdentities.query).not.toHaveBeenCalled();
     });
-    it('should populate cache with existing container maps and add listeners.', async () => {
-      when(global.browser.contextualIdentities.onCreated.hasListener)
-        .calledWith(expect.any(Function))
-        .mockReturnValue(false);
+    it('should populate cache with existing container maps', async () => {
       TestStore.changeSetting(SettingID.CONTEXTUAL_IDENTITIES, true);
       await ContextualIdentitiesEvents.init();
-      expect(TestContextualIdentitiesEvents.getIsInitialized()).toEqual(true);
-      expect(spyLib.eventListenerActions).toHaveBeenCalledTimes(3);
-    });
-    it('should do nothing if contextualIdentities was already initialized', () => {
-      TestStore.changeSetting(SettingID.CONTEXTUAL_IDENTITIES, true);
-      ContextualIdentitiesEvents.init();
-      expect(spyLib.eventListenerActions).not.toHaveBeenCalled();
+      expect(TestStore.getCacheValue('firefox-container-1')).toEqual(
+        'Testing Container',
+      );
+      expect(TestStore.getCacheValue('firefox-default')).toEqual('Default');
     });
   });
 
   describe('deInit()', () => {
-    it('should do nothing if it was not initialized previously', async () => {
-      TestContextualIdentitiesEvents.setIsInitialized(false);
-      await ContextualIdentitiesEvents.deInit();
-      expect(spyLib.eventListenerActions).not.toHaveBeenCalled();
+    it('should do nothing if browser.contextualIdentities do not exist', async () => {
+      const jestContextualIdentities = global.browser.contextualIdentities;
+      global.browser.contextualIdentities = undefined;
+      await expect(
+        ContextualIdentitiesEvents.deInit(),
+      ).resolves.toBeUndefined();
+      global.browser.contextualIdentities = jestContextualIdentities;
     });
-    it('should remove all listeners and existing containers in cache', async () => {
+    it('should remove all existing containers from cache', async () => {
       TestStore.addCache({
-        payload: {
-          key: 'firefox-container-99',
-          value: 'TestContainer',
+        key: 'firefox-container-99',
+        value: 'TestContainer',
+      });
+      await ContextualIdentitiesEvents.deInit();
+      expect(TestStore.getCacheValue('firefox-container-99')).toBeUndefined();
+    });
+  });
+
+  describe('listeners', () => {
+    it('should ignore container events while the containers setting is disabled', () => {
+      TestStore.changeSetting(SettingID.CONTEXTUAL_IDENTITIES, false);
+      ContextualIdentitiesEvents.onContainerCreated({
+        contextualIdentity: {
+          ...defaultContextualIdentity,
+          cookieStoreId: 'ignored-container',
         },
       });
-      when(global.browser.contextualIdentities.onCreated.hasListener)
-        .calledWith(expect.any(Function))
-        .mockReturnValue(true);
-      TestContextualIdentitiesEvents.setIsInitialized(true);
-      await ContextualIdentitiesEvents.deInit();
-      expect(spyLib.eventListenerActions).toHaveBeenCalledTimes(3);
-      expect(TestContextualIdentitiesEvents.getIsInitialized()).toEqual(false);
-      expect(TestStore.getCacheValue('firefox-container-99')).toBeUndefined();
+      expect(TestStore.getCacheValue('ignored-container')).toBeUndefined();
     });
   });
 

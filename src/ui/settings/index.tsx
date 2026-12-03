@@ -11,29 +11,25 @@
  * SOFTWARE.
  */
 /* istanbul ignore file: React-redux init */
-import ReactDOM from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
-import { createUIStore } from 'redux-webext';
-import { sleep } from '../../services/Libs';
+import type { Store } from 'redux';
+import { createUIStore } from '../../redux/StoreBridge';
 import fontAwesomeImports from '../font-awesome-imports';
 import App from './App';
 
 fontAwesomeImports();
 
 async function initApp() {
-  let store = await createUIStore();
-  while (!store.getState()) {
-    await sleep(250);
-    store = await createUIStore();
-  }
+  // Resolves once the background has sent the state (and reconnects if it sleeps).
+  const store = (await createUIStore()) as unknown as Store;
   const mountNode = document.createElement('div');
   document.body.appendChild(mountNode);
 
-  ReactDOM.render(
+  createRoot(mountNode).render(
     <Provider store={store}>
       <App />
     </Provider>,
-    mountNode,
   );
 }
 

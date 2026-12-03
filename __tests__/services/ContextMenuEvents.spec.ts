@@ -23,6 +23,7 @@ import * as CleanupService from '../../src/services/CleanupService';
 import ContextMenuEvents from '../../src/services/ContextMenuEvents';
 import * as Lib from '../../src/services/Libs';
 import StoreUser from '../../src/services/StoreUser';
+import { ListType, SettingID } from '../../src/typings/Enums';
 
 jest.requireActual('../../src/redux/Actions');
 const spyActions: JestSpyObject = global.generateSpies(Actions);
@@ -57,12 +58,6 @@ class TestStore extends StoreUser {
 }
 
 class TestContextMenuEvents extends ContextMenuEvents {
-  public static getIsInitialized() {
-    return ContextMenuEvents.isInitialized;
-  }
-  public static setIsInitialized(value: boolean) {
-    ContextMenuEvents.isInitialized = value;
-  }
   public static spyAddNewExpression = jest.spyOn(
     ContextMenuEvents,
     'addNewExpression' as never,
@@ -81,7 +76,6 @@ const sampleTab: browser.tabs.Tab = {
   isInReaderMode: false,
   lastAccessed: 12345678,
   pinned: false,
-  selected: true,
   url: 'https://www.example.com',
   windowId: 1,
 };
@@ -137,45 +131,47 @@ describe('ContextMenuEvents', () => {
       ContextMenuEvents.menuInit();
       expect(global.browser.contextMenus.create).not.toHaveBeenCalled();
     });
-    it('should create its menus contextMenus setting is enabled and none was created beforehand', () => {
-      when(global.browser.contextMenus.onClicked.hasListener)
-        .calledWith(expect.any(Function))
-        .mockReturnValue(false);
+    it('should create its menus when the contextMenus setting is enabled', () => {
       TestStore.changeSetting(SettingID.CONTEXT_MENUS, true);
       ContextMenuEvents.menuInit();
-      expect(TestContextMenuEvents.getIsInitialized()).toBe(true);
       expect(global.browser.contextMenus.create).toHaveBeenCalledTimes(35);
-      expect(
-        global.browser.contextMenus.onClicked.addListener,
-      ).toHaveBeenCalledTimes(1);
     });
-    it('should not add another listener if one was already added', () => {
-      when(global.browser.contextMenus.onClicked.hasListener)
-        .calledWith(expect.any(Function))
-        .mockReturnValue(true);
+    it('should give every menu item an id (required by non-persistent backgrounds)', () => {
       TestStore.changeSetting(SettingID.CONTEXT_MENUS, true);
-      TestContextMenuEvents.setIsInitialized(false);
       ContextMenuEvents.menuInit();
-      expect(
-        global.browser.contextMenus.onClicked.addListener,
-      ).not.toHaveBeenCalled();
+      const ids = global.browser.contextMenus.create.mock.calls.map(
+        ([props]: [{ id?: string }]) => props.id,
+      );
+      expect(ids.every((id: unknown) => typeof id === 'string')).toBe(true);
+      expect(new Set(ids).size).toBe(ids.length);
     });
-    it('should do nothing if contextMenus setting is enabled and menus were already created', () => {
+  });
+
+  describe('menuRebuild', () => {
+    it('should do nothing if browser.contextMenus do not exist', async () => {
+      const jestContextMenus = global.browser.contextMenus;
+      global.browser.contextMenus = undefined;
+      await expect(ContextMenuEvents.menuRebuild()).resolves.toBeUndefined();
+      global.browser.contextMenus = jestContextMenus;
+    });
+    it('should remove existing menus before creating them again', async () => {
       TestStore.changeSetting(SettingID.CONTEXT_MENUS, true);
-      TestContextMenuEvents.setIsInitialized(true);
-      ContextMenuEvents.menuInit();
+      await ContextMenuEvents.menuRebuild();
+      expect(global.browser.contextMenus.removeAll).toHaveBeenCalledTimes(1);
+      expect(global.browser.contextMenus.create).toHaveBeenCalledTimes(35);
+    });
+    it('should only remove menus if the setting is disabled', async () => {
+      TestStore.changeSetting(SettingID.CONTEXT_MENUS, false);
+      await ContextMenuEvents.menuRebuild();
+      expect(global.browser.contextMenus.removeAll).toHaveBeenCalledTimes(1);
       expect(global.browser.contextMenus.create).not.toHaveBeenCalled();
     });
   });
 
   describe('menuClear', () => {
     it('should work', async () => {
-      TestContextMenuEvents.setIsInitialized(true);
       await ContextMenuEvents.menuClear();
-      expect(
-        global.browser.contextMenus.onClicked.removeListener,
-      ).toHaveBeenCalledTimes(1);
-      expect(TestContextMenuEvents.getIsInitialized()).toBe(false);
+      expect(global.browser.contextMenus.removeAll).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -20,7 +20,7 @@ import TabEvents from '../../src/services/TabEvents';
 jest.requireActual('../../src/services/Libs');
 const spyLib: JestSpyObject = global.generateSpies(Lib);
 
-const defaultCookie: browser.cookies.Cookie = {
+const defaultCookie = {
   domain: 'domain.com',
   hostOnly: false,
   httpOnly: false,
@@ -31,7 +31,7 @@ const defaultCookie: browser.cookies.Cookie = {
   session: true,
   storeId: 'firefox-default',
   value: 'CookieValue',
-};
+} as browser.cookies.Cookie;
 
 const defaultTab: browser.tabs.Tab = {
   active: true,
@@ -45,7 +45,6 @@ const defaultTab: browser.tabs.Tab = {
   isInReaderMode: false,
   lastAccessed: 12345678,
   pinned: false,
-  selected: true,
   url: 'https://domain.com',
   windowId: 1,
 };

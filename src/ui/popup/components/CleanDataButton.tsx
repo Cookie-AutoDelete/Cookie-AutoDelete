@@ -10,6 +10,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { SiteDataType } from '../../../typings/Enums';
+
 import * as React from 'react';
 import { connect } from 'react-redux';
 import {
@@ -71,17 +73,13 @@ const CleanDataButton: React.FunctionComponent<OwnProps & StateProps> = (
   } = props;
   return (
     <button
-      aria-controls="cleanCollapse"
-      aria-expanded="false"
       className={`btn ${
         btnColor || `btn-${altColor ? 'secondary' : 'primary'}`
-      } btn-block px-2 mt-1`}
-      data-target="#cleanCollapse"
-      data-toggle="collapse"
+      } w-100 px-2 mt-1`}
       onClick={async () => {
         let result = true;
         if (onClick) {
-          result = await onClick.apply(this);
+          result = await onClick();
         } else if (state && siteData && hostname) {
           result = await cleanSiteDataUI(state, siteData, hostname, tab);
         }
